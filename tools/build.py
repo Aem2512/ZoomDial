@@ -152,7 +152,53 @@ def assets(app):
     return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}, aod={%s}}\n"
             % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places["s"]), ",".join(places["a"])))
 
-def project(out):
+def label(text, size, color=(255, 255, 255), box=None):
+    f = font(size)
+    b = f.getbbox(text)
+    w, h = box or (b[2] - b[0] + 4, b[3] - b[1] + 4)
+    im = Image.new("RGBA", (w, h), (0, 0, 0, 255))
+    ImageDraw.Draw(im).text(((w - b[2] - b[0]) / 2, (h - b[3] - b[1]) / 2), text, font=f, fill=color)
+    return im
+
+def diag_aod(name, with_list):
+    """Test AOD screen: a still label, hour:minute digits, and (B only) a picture picked by the hour.
+    Answers: does the AOD get the real time under a Lua face, and does the hour picture list
+    (Shape 31) stop the whole AOD screen there?"""
+    def make(out):
+        images = out / "AOD/images"
+        images.mkdir(parents=True)
+        (out / "AOD/output").mkdir()
+        face = ET.Element("FaceProject", DeviceType="466")
+        screen = ET.SubElement(face, "Screen", Title=TITLE + " AOD", Bitmap="preview.png")
+        preview = Image.new("RGBA", (W, H), (0, 0, 0, 255))
+        def add(shape, wname, x, y, im, **extra):
+            ET.SubElement(screen, "Widget", Shape=shape, Name=wname, X=str(x), Y=str(y), Width=str(im.width),
+                          Height=str(im.height), Alpha="255", Visible_Src="0", **extra)
+            preview.paste(im, (x, y))
+        word = label(name, 30)
+        word.save(images / "word.png")
+        add("30", "word", (W - word.width) // 2, 120, word, Bitmap="word.png")
+        digits = [label(str(i), 56, box=(36, 60)) for i in range(10)]
+        for i, im in enumerate(digits):
+            im.save(images / f"d{i}.png")
+        pair = Image.new("RGBA", (72, 60), (0, 0, 0, 255))
+        pair.paste(digits[1], (0, 0)); pair.paste(digits[0], (36, 0))
+        listing = "|".join([f"d{i}.png" for i in range(10)] + ["d0.png"])
+        for wname, src, x in (("hour", "0811", 25), ("minute", "1011", 115)):
+            add("32", wname, x, 220, pair, Digits="2", Alignment="1", Spacing="0", Blanking="0",
+                Value_Src=src, BitmapList=listing)
+        if with_list:
+            for h in range(24):
+                label(f"H{h}", 30, box=(90, 44)).save(images / f"h{h}.png")
+            add("31", "hourpic", (W - 90) // 2, 330, label("H10", 30, box=(90, 44)), Index_Src="0811",
+                DefaultIndex="10", BitmapList="|".join(f"({h}):h{h}.png" for h in range(24)))
+        preview = preview.convert("RGB")
+        preview.save(images / "preview.png")
+        preview.save(out / "AOD/preview.png")
+        ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
+    return make
+
+def project(out, aod=None):
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
     # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
     app = out / "app/lua"
@@ -170,6 +216,8 @@ def project(out):
                   X="0", Y="0", Width=str(W), Height=str(H), Alpha="0", Visible_Src="0")
     fprj = out / f"{NAME}.fprj"
     ET.ElementTree(face).write(fprj, encoding="utf-16", xml_declaration=True)
+    if aod:
+        aod(out)
     return fprj
 
 def compile_face(fprj, out, compiler, runner, face_id, version, dest):
@@ -195,9 +243,11 @@ def main():
     ap.add_argument("--version", type=int, default=1)
     args = ap.parse_args()
     shutil.rmtree(ROOT / "build", ignore_errors=True)
-    builds = [(ROOT / "build/face", FACE_ID, "ZoomDial.bin")]
-    for out, face_id, dest in builds:
-        fprj = project(out)
+    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin"),
+              (ROOT / "build/testa", diag_aod("TEST A", False), "167612120006", "AodTestA.bin"),
+              (ROOT / "build/testb", diag_aod("TEST B", True), "167612120007", "AodTestB.bin")]
+    for out, aod, face_id, dest in builds:
+        fprj = project(out, aod)
         print(fprj)
         if args.compiler:
             compile_face(fprj, out, args.compiler, args.runner, face_id, args.version, dest)
