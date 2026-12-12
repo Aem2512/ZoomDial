@@ -15,6 +15,9 @@ FACE_ID = "167612120001"
 HAND_COLOR = (255, 138, 61)      # change for another hand colour
 NUMBER_SIZE = 60
 SS = 4                            # supersampling for smooth edges
+LINE_W, LINE_LEN, DOT = 12, 38, 10
+AOD_NUMBER, AOD_MARK = (140, 140, 140), (130, 130, 130)
+AOD_RING = 2                      # outline width of the hollow marks
 
 def stroke(length, width, color, deg=0, box_w=None):
     """A round-capped line, rotated clockwise by deg, on a tight canvas."""
@@ -28,11 +31,28 @@ def stroke(length, width, color, deg=0, box_w=None):
         im = im.crop(im.getbbox())
     return im.resize((max(1, round(im.width / SS)), max(1, round(im.height / SS))), Image.LANCZOS)
 
-def number(text):
+def mark(width, length, color, deg=0, ring=0):
+    """A round-capped line (a dot when length == width); ring > 0 makes it hollow."""
+    pad = 2 * SS
+    w, h = width * SS, length * SS
+    im = Image.new("RGBA", (w + 2 * pad, h + 2 * pad), color + (0,))
+    ImageDraw.Draw(im).rounded_rectangle(
+        [pad, pad, pad + w - 1, pad + h - 1], radius=w // 2, fill=None if ring else color + (255,),
+        outline=color + (255,) if ring else None, width=ring * SS)
+    if deg:
+        im = im.rotate(-deg, Image.BICUBIC, expand=True)
+    im = im.crop(im.getbbox())
+    return im.resize((max(1, round(im.width / SS)), max(1, round(im.height / SS))), Image.LANCZOS)
+
+def tick(i, color, ring=0):
+    hour = i % 3 == 0
+    return mark(LINE_W if hour else DOT, LINE_LEN if hour else DOT, color, i * 10, ring)
+
+def number(text, color="white"):
     font = ImageFont.truetype(str(ROOT / "tools/font.woff"), NUMBER_SIZE * SS)
     box = font.getbbox(text)
     im = Image.new("RGBA", (box[2] - box[0] + 8, box[3] - box[1] + 8), (0, 0, 0, 0))
-    ImageDraw.Draw(im).text((4 - box[0], 4 - box[1]), text, font=font, fill="white")
+    ImageDraw.Draw(im).text((4 - box[0], 4 - box[1]), text, font=font, fill=color)
     return im.resize((round(im.width / SS), round(im.height / SS)), Image.LANCZOS)
 
 def assets(out):
@@ -41,12 +61,44 @@ def assets(out):
         im.save(out / f"{key}.png")
         sizes[key] = im.size
     for i in range(36):
-        major = i % 3 == 0
-        save(f"t{i}", stroke(40 if major else 12, 6 if major else 4, (255, 255, 255), i * 10))
+        save(f"t{i}", tick(i, (255, 255, 255)))
     for n in range(1, 13):
         save(f"n{n}", number(str(n)))
     save("hand", stroke(640, 4, HAND_COLOR, box_w=8))
     return sizes
+
+def aod_view(hour):
+    """The dial resting on a full hour: same geometry as CFG in src/main.lua, no hand."""
+    frame = Image.new("RGBA", (212, 520), (0, 0, 0, 255))
+    cam = math.radians(hour * 30)
+    ox, oy = 106 - 225 * math.sin(cam), 260 + 225 * math.cos(cam)   # dial centre
+    def put(im, r, deg):
+        a = math.radians(deg)
+        layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        layer.paste(im, (round(ox + r * math.sin(a) - im.width / 2), round(oy - r * math.cos(a) - im.height / 2)))
+        frame.alpha_composite(layer)
+    for i in range(36):
+        put(tick(i, AOD_MARK, AOD_RING), 251, i * 10)
+    for n in range(1, 13):
+        put(number(str(n), AOD_NUMBER), 190, n * 30)
+    return frame.convert("RGB")
+
+def aod_project(out):
+    images = out / "AOD/images"
+    images.mkdir(parents=True)
+    (out / "AOD/output").mkdir()
+    for h in range(12):
+        aod_view(h).save(images / f"h{h}.png")
+    preview = aod_view(10)
+    preview.save(images / "preview.png")
+    preview.save(out / "AOD/preview.png")
+    face = ET.Element("FaceProject", DeviceType="466")
+    screen = ET.SubElement(face, "Screen", Title=TITLE + " AOD", Bitmap="preview.png")
+    # one picture for each value of source 0811, the hour from 0 to 23
+    ET.SubElement(screen, "Widget", Shape="31", Name="hour", X="0", Y="0", Width="212", Height="520",
+                  Alpha="255", Visible_Src="0", Index_Src="0811", DefaultIndex="10",
+                  BitmapList="|".join(f"({h}):h{h % 12}.png" for h in range(24)))
+    ET.ElementTree(face).write(out / f"AOD/{NAME}.fprj", encoding="utf-16", xml_declaration=True)
 
 def project(out):
     app = out / "app/_lua" / NAME
@@ -65,6 +117,7 @@ def project(out):
                   X="0", Y="0", Width="212", Height="520", Alpha="0", Visible_Src="0")
     fprj = out / f"{NAME}.fprj"
     ET.ElementTree(face).write(fprj, encoding="utf-16", xml_declaration=True)
+    aod_project(out)
     return fprj
 
 def main():
@@ -86,6 +139,10 @@ def main():
     data = bytearray(face.read_bytes())
     if data[:4] != b"\x5a\xa5\x34\x12":
         raise SystemExit("unexpected package header")
+    faces = struct.unpack_from("<H", data, 0x1C)[0]
+    print(f"::notice::package {len(data)} bytes, face records {faces}")
+    if faces < 2:
+        raise SystemExit("the AOD screen is missing from the package")
     data[40:58] = FACE_ID.encode().ljust(18, b"\0")
     struct.pack_into("<I", data, 4, args.version)
     (ROOT / "dist").mkdir(exist_ok=True)

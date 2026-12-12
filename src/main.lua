@@ -9,14 +9,11 @@ local CFG = {
     DIAL = 760,        -- size of the dial canvas (px)
     CAMERA_R = 225,    -- distance from dial centre to screen centre
     NUMBER_R = 190,
-    TICK_OUT = 270,
-    MAJOR_LEN = 40,
-    MINOR_LEN = 12,
+    MARK_R = 251,      -- hour lines and dots are centred on this radius
     HAND_LEN = 640,    -- longer than the screen diagonal: edge to edge
     HAND_W = 8,        -- hand image width, the drawn line is narrower
     STEP_MS = 700,     -- glide for each new minute
-    WAKE_MS = 900,     -- sweep when the screen turns on
-    WAKE_BACK = 3000,  -- sweep start, in 1/100 degree behind the time
+    WAKE_MS = 1200,    -- sweep from the full hour when the screen turns on
 }
 local C = CFG.DIAL // 2
 
@@ -53,11 +50,9 @@ local function place(name, w, h, r, deg)
 end
 
 local SIZES = require_sizes
-for i = 0, 35 do          -- a tick every 10 degrees (20 minutes)
-    local major = i % 3 == 0
-    local len = major and CFG.MAJOR_LEN or CFG.MINOR_LEN
+for i = 0, 35 do          -- every 10 degrees: a line on the hour, dots between
     local s = SIZES["t" .. i]
-    place("t" .. i .. ".png", s[1], s[2], CFG.TICK_OUT - len / 2, i * 10)
+    place("t" .. i .. ".png", s[1], s[2], CFG.MARK_R, i * 10)
 end
 for n = 1, 12 do
     local s = SIZES["n" .. n]
@@ -105,6 +100,14 @@ local digits = {}
 local target, pending = nil, nil
 local screenOn = true
 
+-- The AOD shows the dial resting on the full hour, so wake starts from there.
+local function hourAngle() return target - target % 3000 end
+
+local function rest()
+    pcall(function() anim:stop() end)
+    apply(hourAngle())
+end
+
 local function retarget()
     pending = nil
     local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
@@ -116,7 +119,7 @@ local function retarget()
         apply(new)
     elseif new ~= target then
         target = new
-        if screenOn then glide(new, CFG.STEP_MS, "ease_in_out") else apply(new) end
+        if screenOn then glide(new, CFG.STEP_MS, "ease_in_out") else rest() end
     end
 end
 
@@ -129,9 +132,12 @@ end
 
 function ScreenStateChangedCB(previous, current, reason)
     screenOn = (current == "ON")
-    if screenOn and previous ~= "ON" and target then
-        apply((target - CFG.WAKE_BACK) % 36000)
-        glide(target, CFG.WAKE_MS, "ease_out")
+    if not target then return end
+    if not screenOn then
+        rest()      -- already in place for the next wake, so nothing flashes
+    elseif previous ~= "ON" then
+        apply(hourAngle())
+        glide(target, CFG.WAKE_MS, "ease_in_out")
     end
 end
 
