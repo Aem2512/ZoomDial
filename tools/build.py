@@ -194,6 +194,14 @@ def project(out, aod=None):
     preview.save(out / "images/preview.png")
     face = ET.Element("FaceProject", DeviceType="466")
     screen = ET.SubElement(face, "Screen", Title=TITLE, Bitmap="preview.png")
+    # An invisible native hour widget under the Lua layer. AodTest (native time widgets on the
+    # main screen) got the real hour on its AOD; Lua-only faces get 00:00 there. This should
+    # keep the band's time sources running for the AOD.
+    for i in range(10):
+        Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(out / f"images/k{i}.png")
+    ET.SubElement(screen, "Widget", Shape="32", Name="keep_hour", X="0", Y="0", Width="4", Height="2",
+                  Alpha="255", Digits="2", Alignment="1", Spacing="0", Blanking="0", Visible_Src="0",
+                  Value_Src="0811", BitmapList="|".join([f"k{i}.png" for i in range(10)] + ["k0.png"]))
     ET.SubElement(screen, "Widget", Shape="34", Name="app_lua%2Fmain.lua",
                   X="0", Y="0", Width=str(W), Height=str(H), Alpha="0", Visible_Src="0")
     fprj = out / f"{NAME}.fprj"
@@ -219,15 +227,6 @@ def compile_face(fprj, out, compiler, runner, face_id, version, dest):
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / dest).write_bytes(data)
 
-def check_aod(out):
-    """AodTest's AOD exactly (tools/build_test1.py), to see if a Lua main face blocks the AOD."""
-    spec = importlib.util.spec_from_file_location("test1", ROOT / "tools/build_test1.py")
-    test1 = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(test1)
-    test1.NAME = NAME
-    fprj = test1.screen(out / "AOD", "AOD Test AOD", "AOD", (140, 140, 140), aod=True)
-    fprj.rename(out / "AOD/AOD.fprj")
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--compiler", type=Path, help="EasyFace Compiler.exe")
@@ -235,8 +234,7 @@ def main():
     ap.add_argument("--version", type=int, default=1)
     args = ap.parse_args()
     shutil.rmtree(ROOT / "build", ignore_errors=True)
-    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin"),
-              (ROOT / "build/check", check_aod, "167612120005", "LuaAodCheck.bin")]
+    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin")]
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)

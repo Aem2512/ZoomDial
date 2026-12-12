@@ -16,8 +16,9 @@ huge circle, one hand from edge to edge. No digital clock.
 ## Build
 The workflow builds `tools/build.py`. Download the `ZoomDial` artifact and
 install `ZoomDial.bin` with the Mi Band 11 watch faces app.
-`LuaAodCheck.bin` is a check: the Zoom Dial face with AodTest's AOD, to see
-whether a Lua main face stops the AOD.
+The main screen also holds an invisible native hour widget: Lua-only faces
+showed 00:00 or nothing on the AOD, while AodTest (native time widgets) showed
+the real hour.
 
 ## Change the look
 - Dial geometry, colours and AOD: top of `tools/build.py`
