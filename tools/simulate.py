@@ -6,7 +6,7 @@ from PIL import Image
 from lupa.lua54 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "build/app/_lua/zoomdial"
+APP = ROOT / "build/face/app/lua"
 lua = LuaRuntime(unpack_returned_tuples=True)
 MOCK = r'''
 objects, subs, timers, anims = {}, {}, {}, {}
@@ -38,7 +38,7 @@ function flush() local t=timers; timers={}; for _,x in ipairs(t) do if not x.dea
 lua.execute(MOCK)
 g = lua.globals()
 g.SCRIPT_PATH = str(APP) + "/"
-lua.execute((APP / "zoomdial.lua").read_text())
+lua.execute((APP / "main.lua").read_text())
 
 cache = {}
 def load(p):

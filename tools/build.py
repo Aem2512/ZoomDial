@@ -167,7 +167,8 @@ def aod_project(out):
     preview = frames[10].convert("RGB")
     preview.save(images / "preview.png")
     preview.save(out / "AOD/preview.png")
-    ET.ElementTree(face).write(out / f"AOD/{NAME}.fprj", encoding="utf-16", xml_declaration=True)
+    # the official layout: the folder and file name are fixed
+    ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
 
 def assets(app):
     places = []
@@ -180,18 +181,20 @@ def assets(app):
             % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places)))
 
 def project(out, aod=None):
-    app = out / "app/_lua" / NAME
+    # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
+    # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
+    app = out / "app/lua"
     app.mkdir(parents=True)
     (out / "images").mkdir()
     (out / "output").mkdir()
     table = assets(app)
-    (app / f"{NAME}.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
+    (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
     preview = view(10 * 30 + 10 * 0.5, LIVE).convert("RGB")      # 10:10
     preview.save(out / "preview.png")
     preview.save(out / "images/preview.png")
     face = ET.Element("FaceProject", DeviceType="466")
     screen = ET.SubElement(face, "Screen", Title=TITLE, Bitmap="preview.png")
-    ET.SubElement(screen, "Widget", Shape="34", Name=f"app__lua%2F{NAME}%2F{NAME}.lua",
+    ET.SubElement(screen, "Widget", Shape="34", Name="app_lua%2Fmain.lua",
                   X="0", Y="0", Width=str(W), Height=str(H), Alpha="0", Visible_Src="0")
     fprj = out / f"{NAME}.fprj"
     ET.ElementTree(face).write(fprj, encoding="utf-16", xml_declaration=True)
@@ -222,7 +225,8 @@ def check_aod(out):
     test1 = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(test1)
     test1.NAME = NAME
-    test1.screen(out / "AOD", "AOD Test AOD", "AOD", (140, 140, 140), aod=True)
+    fprj = test1.screen(out / "AOD", "AOD Test AOD", "AOD", (140, 140, 140), aod=True)
+    fprj.rename(out / "AOD/AOD.fprj")
 
 def main():
     ap = argparse.ArgumentParser()
