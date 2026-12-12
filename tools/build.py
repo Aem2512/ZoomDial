@@ -29,8 +29,7 @@ HAND_LEN = math.ceil(math.hypot(W, H)) + 8                     # edge to edge at
 HAND_W = 4
 
 LIVE = dict(color=(255, 255, 255), hollow=False, hand=(255, 138, 61), hand_w=HAND_W)
-# The Band 11 shows no native AOD under a Lua face (tested), but keeps the Lua face's
-# last frame, so src/main.lua draws its own AOD with these hollow pictures.
+# The AOD: the dial resting on the full hour, hollow, no hand (packed by tools/repack.py).
 AOD = dict(color=(190, 190, 190), hollow=True, hand=None)       # no hand on the AOD
 
 def font(size):
@@ -141,16 +140,14 @@ def aod_view(hour):
     return view((hour % 12) * 30, AOD).convert("RGB")
 
 def assets(app):
-    places = {}
-    for prefix, style in (("s", LIVE), ("a", AOD)):
-        places[prefix] = []
-        for n, (im, (x, y)) in enumerate(sectors(style)):
-            im.save(app / f"{prefix}{n}.png")
-            places[prefix].append(f"{{{x},{y}}}")
+    places = []
+    for n, (im, (x, y)) in enumerate(sectors(LIVE)):
+        im.save(app / f"s{n}.png")
+        places.append(f"{{{x},{y}}}")
     hand = hand_image(LIVE)
     hand.save(app / "hand.png")
-    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}, aod={%s}}\n"
-            % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places["s"]), ",".join(places["a"])))
+    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}}\n"
+            % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places)))
 
 def label(text, size, color=(255, 255, 255), box=None):
     f = font(size)

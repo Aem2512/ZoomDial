@@ -8,20 +8,25 @@ huge circle, one hand from edge to edge. No digital clock.
 
 - Live face (Lua): the dial glides 1:1 with the hand every minute. On wake it
   sweeps from the full hour (what the AOD shows) to the exact time.
-- AOD: drawn by the Lua face itself. The Band 11 showed no native AOD screen
-  under a Lua face in any test, but it keeps the face's last frame, so when the
-  screen dims the face swaps to hollow dots, lines and numbers without the hand,
-  resting on the full hour.
+- AOD (native screen, no Lua): the dial resting on the full hour with hollow
+  dots, lines and numbers and no hand. Every shape is a small picture shown
+  only at its hour, so the raw pictures stay around 2 MB.
 - No timers are made or deleted.
 
 ## Build
-The workflow builds `tools/build.py`. Download the `ZoomDial` artifact and
-install `ZoomDial.bin` with the Mi Band 11 watch faces app.
+`python tools/build.py` draws the pictures and the Lua face, then
+`python tools/repack.py` packs `dist/ZoomDial.bin`. The workflow runs both;
+download the `ZoomDial` artifact and install `ZoomDial.bin` with the Mi Band 11
+watch faces app.
+
+Why not EasyFace: it stores AOD pictures compressed, and the Band 11 shows no
+such AOD under a Lua face. The packer (`tools/facebin.py`) is from
+AIR-pixel/miband11-watchface-maker (MIT), whose raw AOD works.
 
 ## Change the look
 - Dial geometry, colours and AOD: top of `tools/build.py`
 - Glide and wake timing: `CFG` in `src/main.lua`
 
 ## Credits
-Project layout and build flow follow ljbatwh/number-park-watchface and
-sf-yuzifu/Monika. Licence: GPL-3.0. Numbers are drawn with Google Sans Flex (OFL).
+Project layout follows ljbatwh/number-park-watchface and sf-yuzifu/Monika;
+the packer is from AIR-pixel/miband11-watchface-maker (MIT). Licence: GPL-3.0. Numbers are drawn with Google Sans Flex (OFL).

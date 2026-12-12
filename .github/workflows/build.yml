@@ -15,18 +15,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install pillow
-      - name: Download EasyFace compiler 4.23
-        shell: pwsh
-        run: |
-          $zip = Join-Path $env:RUNNER_TEMP 'ef.zip'
-          Invoke-WebRequest -Uri 'https://github.com/m0tral/EasyFace/releases/download/v4.23/EasyFace_Gen2_CompilerV423.zip' -OutFile $zip
-          $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-          if ($hash -ne '5b62773369c10c3402f369e8aa579f13393af359d0214c0d979464e5cc776cef') { throw 'checksum mismatch' }
-          $dir = Join-Path $env:RUNNER_TEMP 'ef'
-          Expand-Archive -LiteralPath $zip -DestinationPath $dir
-          Remove-Item -LiteralPath (Join-Path $dir 'adb.exe') -ErrorAction SilentlyContinue
-          "EASYFACE=$(Join-Path $dir 'Compiler.exe')" >> $env:GITHUB_ENV
-      - run: python tools/build.py --compiler "$env:EASYFACE" --version $env:GITHUB_RUN_NUMBER
+      # EasyFace stores AOD pictures compressed, and the Band 11 shows no such AOD
+      # under a Lua face; tools/repack.py packs everything raw instead.
+      - run: python tools/build.py
       - run: python tools/repack.py
       - uses: actions/upload-artifact@v4
         with:

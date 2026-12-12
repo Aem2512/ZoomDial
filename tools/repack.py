@@ -15,9 +15,9 @@ Test F checks the picture-picked-by-hour widget (EasyFace Shape 31) in raw form:
 
 Run after tools/build.py (needs build/face and build/testa).
 """
-import struct
+import importlib.util, struct
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 import facebin
 from facebin import TAG_ANCHOR, TAG_ARRAY, TAG_BITMAP, TAG_WIDGET
@@ -109,6 +109,55 @@ def test_f():
          "thresholds": [12]},
     ]
 
+def shapes(frame):
+    """Bounding boxes of the separate shapes (marks, digits) lit in an AOD frame."""
+    mask = frame.convert("L").point(lambda v: 255 if v > 8 else 0).filter(ImageFilter.MaxFilter(5))
+    w, h = mask.size
+    px, seen, boxes = mask.load(), set(), []
+    for y in range(h):
+        for x in range(w):
+            if not px[x, y] or (x, y) in seen:
+                continue
+            stack, box = [(x, y)], [x, y, x, y]
+            seen.add((x, y))
+            while stack:
+                cx, cy = stack.pop()
+                box = [min(box[0], cx), min(box[1], cy), max(box[2], cx), max(box[3], cy)]
+                for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+                    if 0 <= nx < w and 0 <= ny < h and px[nx, ny] and (nx, ny) not in seen:
+                        seen.add((nx, ny))
+                        stack.append((nx, ny))
+            boxes.append((box[0], box[1], box[2] + 1, box[3] + 1))
+    return boxes
+
+def zoomdial_aod():
+    """The Zoom Dial AOD: the hollow dial resting on the full hour, no hand.
+
+    A full raw picture per hour would be ~10 MB, so every shape of every hour
+    is its own small picture-by-hour widget: transparent except at its hour
+    (and that hour + 12). A threshold means "from this value on" (test F).
+    """
+    spec = importlib.util.spec_from_file_location("zd_build", ROOT / "tools/build.py")
+    zd = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(zd)
+    color = zd.AOD["color"]
+    widgets = []
+    for hour in range(12):
+        lum = zd.view(hour * 30, zd.AOD).convert("L")
+        # the frame is drawn on black: turn brightness back into alpha over the AOD colour
+        alpha = lum.point(lambda v: min(255, round(v * 255 / max(color))))
+        for box in shapes(lum):
+            shape = Image.new("RGBA", (box[2] - box[0], box[3] - box[1]), color + (0,))
+            shape.putalpha(alpha.crop(box))
+            blank = Image.new("RGBA", shape.size, (0, 0, 0, 0))
+            if hour == 0:
+                ims, thresholds = [shape, blank, shape, blank], [1, 12, 13]
+            else:
+                ims, thresholds = [blank, shape, blank, shape, blank], [hour, hour + 1, hour + 12, hour + 13]
+            widgets.append({"kind": 31, "x": box[0], "y": box[1], "src": "0811",
+                            "ims": ims, "thresholds": thresholds})
+    return widgets
+
 def pack(name, face_id, widgets):
     files = lua_files()
     main = [n for n, _ in files].index("lua/main.lua")
@@ -119,7 +168,7 @@ def pack(name, face_id, widgets):
     print(f"::notice::{name}: {len(data)} bytes")
 
 def main():
-    pack("AodTestF.bin", "1676121213", test_f())
+    pack("ZoomDial.bin", "1676121220", zoomdial_aod())
 
 if __name__ == "__main__":
     main()
