@@ -243,9 +243,7 @@ def main():
     ap.add_argument("--version", type=int, default=1)
     args = ap.parse_args()
     shutil.rmtree(ROOT / "build", ignore_errors=True)
-    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin"),
-              (ROOT / "build/testa", diag_aod("TEST A", False), "167612120006", "AodTestA.bin"),
-              (ROOT / "build/testb", diag_aod("TEST B", True), "167612120007", "AodTestB.bin")]
+    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin")]
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)
