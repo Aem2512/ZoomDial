@@ -58,19 +58,33 @@ local function apply(value)
     hand:set { angle = (value // 10) % 3600 }
 end
 
+-- Apple-style motion: a critically damped spring (no bounce) starting from rest.
+-- It picks up speed within the first tenth, then settles very gently.
+-- x(t) = 1 - (1 + w t) e^(-w t), scaled so it ends exactly at 1.
+-- LVGL only runs a linear 0..STEPS clock; the curve is ours.
+local STEPS = 1024
+local SPRING_W = 7.5           -- stiffness: higher = quicker start, longer soft tail
+local SPRING_END = 1 - (1 + SPRING_W) * math.exp(-SPRING_W)
+local function spring(t)
+    if t >= 1 then return 1 end
+    return (1 - (1 + SPRING_W * t) * math.exp(-SPRING_W * t)) / SPRING_END
+end
+
+local from, delta = 0, 0
 -- One animation, made once and reused: no timers are created or deleted.
 local anim = dial:Anim {
-    run = false, start_value = 0, end_value = 1, duration = CFG.STEP_MS,
-    repeat_count = 1, path = "ease_in_out",
-    exec_cb = function(_, v) apply(v) end,
+    run = false, start_value = 0, end_value = STEPS, duration = CFG.STEP_MS,
+    repeat_count = 1, path = "linear",
+    exec_cb = function(_, v) apply(round(from + delta * spring(v / STEPS))) end,
 }
 
 local function glide(target, ms)
-    local delta = (target - shown + 18000) % 36000 - 18000   -- shortest way
-    if delta == 0 then return end
+    local d = (target - shown + 18000) % 36000 - 18000   -- shortest way
+    if d == 0 then return end
+    from, delta = shown, d                                -- a new glide starts from where the hand is
     anim:set {
-        start_value = shown, end_value = shown + delta,
-        duration = ms, path = "ease_in_out", run = true,
+        start_value = 0, end_value = STEPS,
+        duration = ms, path = "linear", run = true,
     }
 end
 

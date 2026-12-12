@@ -87,7 +87,7 @@ def run_anim(fps=60):
     out = []
     for i in range(1, n + 1):
         t = i / n
-        e = 1 - (1 - t) ** 3 if a.path == "ease_out" else t * t * (3 - 2 * t)
+        e = t if a.path == "linear" else 1 - (1 - t) ** 3 if a.path == "ease_out" else t * t * (3 - 2 * t)
         a.exec_cb(None, round(a.start_value + (a.end_value - a.start_value) * e))
         out.append(render())
     return out
