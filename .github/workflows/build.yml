@@ -26,8 +26,8 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $dir
           Remove-Item -LiteralPath (Join-Path $dir 'adb.exe') -ErrorAction SilentlyContinue
           "EASYFACE=$(Join-Path $dir 'Compiler.exe')" >> $env:GITHUB_ENV
-      - run: python tools/build.py --compiler "$env:EASYFACE" --version $env:GITHUB_RUN_NUMBER
+      - run: python tools/build_test1.py --compiler "$env:EASYFACE" --version $env:GITHUB_RUN_NUMBER
       - uses: actions/upload-artifact@v4
         with:
-          name: ZoomDial
+          name: AodTest
           path: dist/*
