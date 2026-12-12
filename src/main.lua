@@ -29,10 +29,15 @@ local root = plain(nil, {
 })
 
 -- The dial is twelve pictures (one hour each) on one canvas; only the canvas moves.
+-- A second, hollow set is the AOD: the Band 11 shows no native AOD under a Lua
+-- face, but keeps this face's last frame, so the face draws its own AOD.
 local dial = plain(root, { x = 0, y = 0, w = L.dial, h = L.dial, bg_opa = 0 })
+local live, aod = {}, {}
 for n = 0, 11 do
-    local p = L.sectors[n + 1]
-    lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
+    local p, q = L.sectors[n + 1], L.aod[n + 1]
+    live[n + 1] = lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
+    aod[n + 1] = lvgl.Image(dial, { x = q[1], y = q[2], src = SCRIPT_PATH .. "a" .. n .. ".png" })
+    aod[n + 1]:add_flag(lvgl.FLAG.HIDDEN)
 end
 
 -- The hand always passes through the screen centre, so it only rotates.
@@ -78,6 +83,20 @@ local LIMIT = { 2, 9, 5, 9 }
 local target = nil
 local screenOn = true
 
+-- Swap between the live dial (with hand) and the hollow AOD dial (no hand).
+local function setAod(on)
+    local show, hide = live, aod
+    if on then show, hide = aod, live end
+    for i = 1, 12 do
+        show[i]:clear_flag(lvgl.FLAG.HIDDEN)
+        hide[i]:add_flag(lvgl.FLAG.HIDDEN)
+    end
+    if on then hand:add_flag(lvgl.FLAG.HIDDEN) else hand:clear_flag(lvgl.FLAG.HIDDEN) end
+end
+
+-- The AOD rests on the full hour.
+local function fullHour() return target - target % 3000 end
+
 local function update()
     local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
     if not (hh and hl and mh and ml) then return end
@@ -85,7 +104,11 @@ local function update()
     if new == target then return end
     local first = target == nil
     target = new
-    if not screenOn then return end      -- nothing is drawn while the screen is off
+    if not screenOn then
+        -- in the AOD only a new hour changes the picture
+        if fullHour() ~= shown then apply(fullHour()) end
+        return
+    end
     if first then apply(new) else glide(new, CFG.STEP_MS) end
 end
 
@@ -106,12 +129,15 @@ function ScreenStateChangedCB(previous, current, reason)
         if screenOn then
             screenOn = false
             pcall(function() anim:stop() end)
+            setAod(true)
+            if target then apply(fullHour()) end
         end
     elseif not screenOn or previous ~= "ON" then
         screenOn = true
+        setAod(false)
         if target then
             -- the AOD showed the full hour, so start there and sweep to the minute
-            apply(target - target % 3000)
+            apply(fullHour())
             glide(target, CFG.WAKE_MS)
         end
     end

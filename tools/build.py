@@ -4,7 +4,7 @@
 Project layout and metadata patch follow ljbatwh/number-park-watchface and
 sf-yuzifu/Monika (GPL-3.0). This project is GPL-3.0 too.
 """
-import argparse, hashlib, importlib.util, math, shutil, struct, subprocess
+import argparse, math, shutil, struct, subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from PIL import Image, ImageChops, ImageDraw, ImageFont
@@ -29,8 +29,9 @@ HAND_LEN = math.ceil(math.hypot(W, H)) + 8                     # edge to edge at
 HAND_W = 4
 
 LIVE = dict(color=(255, 255, 255), hollow=False, hand=(255, 138, 61), hand_w=HAND_W)
+# The Band 11 shows no native AOD under a Lua face (tested), but keeps the Lua face's
+# last frame, so src/main.lua draws its own AOD with these hollow pictures.
 AOD = dict(color=(190, 190, 190), hollow=True, hand=None)       # no hand on the AOD
-AOD_TILE = (106, 52)              # the AOD is cut into small picture lists, about AodTest's size
 
 def font(size):
     return ImageFont.truetype(str(ROOT / "tools/font.woff"), size)
@@ -139,48 +140,19 @@ def view(deg, style):
 def aod_view(hour):
     return view((hour % 12) * 30, AOD).convert("RGB")
 
-def aod_project(out):
-    images = out / "AOD/images"
-    images.mkdir(parents=True)
-    (out / "AOD/output").mkdir()
-    frames = [view(h * 30, AOD) for h in range(12)]
-    face = ET.Element("FaceProject", DeviceType="466")
-    screen = ET.SubElement(face, "Screen", Title=TITLE + " AOD", Bitmap="preview.png")
-    tw, th = AOD_TILE
-    for t, (left, top) in enumerate((x, y) for y in range(0, H, th) for x in range(0, W, tw)):
-        box = (left, top, min(W, left + tw), min(H, top + th))
-        cuts = [frame.crop(box) for frame in frames]
-        if all(c.convert("L").getbbox() is None for c in cuts):
-            continue                      # nothing here at any hour
-        names, seen = [], {}
-        for cut in cuts:
-            key = hashlib.sha1(cut.tobytes()).hexdigest()
-            if key not in seen:
-                seen[key] = f"t{t}_{len(seen)}.png"
-                cut.save(images / seen[key])
-            names.append(seen[key])
-        # one picture for each value of source 0811, the hour from 0 to 23 (as in AodTest)
-        ET.SubElement(screen, "Widget", Shape="31", Name=f"tile{t}", X=str(left), Y=str(top),
-                      Width=str(box[2] - left), Height=str(box[3] - top), Alpha="255", Visible_Src="0",
-                      Index_Src="0811", DefaultIndex="10",
-                      BitmapList="|".join(f"({hr}):{names[hr % 12]}" for hr in range(24)))
-    preview = frames[10].convert("RGB")
-    preview.save(images / "preview.png")
-    preview.save(out / "AOD/preview.png")
-    # the official layout: the folder and file name are fixed
-    ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
-
 def assets(app):
-    places = []
-    for n, (im, (x, y)) in enumerate(sectors(LIVE)):
-        im.save(app / f"s{n}.png")
-        places.append(f"{{{x},{y}}}")
+    places = {}
+    for prefix, style in (("s", LIVE), ("a", AOD)):
+        places[prefix] = []
+        for n, (im, (x, y)) in enumerate(sectors(style)):
+            im.save(app / f"{prefix}{n}.png")
+            places[prefix].append(f"{{{x},{y}}}")
     hand = hand_image(LIVE)
     hand.save(app / "hand.png")
-    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}}\n"
-            % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places)))
+    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}, aod={%s}}\n"
+            % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places["s"]), ",".join(places["a"])))
 
-def project(out, aod=None):
+def project(out):
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
     # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
     app = out / "app/lua"
@@ -194,19 +166,10 @@ def project(out, aod=None):
     preview.save(out / "images/preview.png")
     face = ET.Element("FaceProject", DeviceType="466")
     screen = ET.SubElement(face, "Screen", Title=TITLE, Bitmap="preview.png")
-    # An invisible native hour widget under the Lua layer. AodTest (native time widgets on the
-    # main screen) got the real hour on its AOD; Lua-only faces get 00:00 there. This should
-    # keep the band's time sources running for the AOD.
-    for i in range(10):
-        Image.new("RGBA", (2, 2), (0, 0, 0, 0)).save(out / f"images/k{i}.png")
-    ET.SubElement(screen, "Widget", Shape="32", Name="keep_hour", X="0", Y="0", Width="4", Height="2",
-                  Alpha="255", Digits="2", Alignment="1", Spacing="0", Blanking="0", Visible_Src="0",
-                  Value_Src="0811", BitmapList="|".join([f"k{i}.png" for i in range(10)] + ["k0.png"]))
     ET.SubElement(screen, "Widget", Shape="34", Name="app_lua%2Fmain.lua",
                   X="0", Y="0", Width=str(W), Height=str(H), Alpha="0", Visible_Src="0")
     fprj = out / f"{NAME}.fprj"
     ET.ElementTree(face).write(fprj, encoding="utf-16", xml_declaration=True)
-    (aod or aod_project)(out)
     return fprj
 
 def compile_face(fprj, out, compiler, runner, face_id, version, dest):
@@ -220,8 +183,6 @@ def compile_face(fprj, out, compiler, runner, face_id, version, dest):
         raise SystemExit("unexpected package header")
     faces = struct.unpack_from("<H", data, 0x1C)[0]
     print(f"::notice::{dest}: {len(data)} bytes, face records {faces}")
-    if faces < 2:
-        raise SystemExit("the AOD screen is missing from the package")
     data[40:58] = face_id.encode().ljust(18, b"\0")
     struct.pack_into("<I", data, 4, version)
     (ROOT / "dist").mkdir(exist_ok=True)
@@ -234,9 +195,9 @@ def main():
     ap.add_argument("--version", type=int, default=1)
     args = ap.parse_args()
     shutil.rmtree(ROOT / "build", ignore_errors=True)
-    builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin")]
-    for out, aod, face_id, dest in builds:
-        fprj = project(out, aod)
+    builds = [(ROOT / "build/face", FACE_ID, "ZoomDial.bin")]
+    for out, face_id, dest in builds:
+        fprj = project(out)
         print(fprj)
         if args.compiler:
             compile_face(fprj, out, args.compiler, args.runner, face_id, args.version, dest)

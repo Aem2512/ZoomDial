@@ -8,17 +8,15 @@ huge circle, one hand from edge to edge. No digital clock.
 
 - Live face (Lua): the dial glides 1:1 with the hand every minute. On wake it
   sweeps from the full hour (what the AOD shows) to the exact time.
-- AOD (native, no Lua): the same view resting on the full hour with hollow
-  dots, lines and numbers and no hand, built from small 106x52 picture lists
-  chosen by the hour, like the AOD test that worked on the band.
-- Nothing is drawn while the screen is off, and no timers are made or deleted.
+- AOD: drawn by the Lua face itself. The Band 11 showed no native AOD screen
+  under a Lua face in any test, but it keeps the face's last frame, so when the
+  screen dims the face swaps to hollow dots, lines and numbers without the hand,
+  resting on the full hour.
+- No timers are made or deleted.
 
 ## Build
 The workflow builds `tools/build.py`. Download the `ZoomDial` artifact and
 install `ZoomDial.bin` with the Mi Band 11 watch faces app.
-The main screen also holds an invisible native hour widget: Lua-only faces
-showed 00:00 or nothing on the AOD, while AodTest (native time widgets) showed
-the real hour.
 
 ## Change the look
 - Dial geometry, colours and AOD: top of `tools/build.py`

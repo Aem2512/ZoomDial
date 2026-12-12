@@ -15,8 +15,8 @@ local function new(kind, parent, p)
   local o = {kind=kind, parent=parent, x=0, y=0, angle=0, kids={}}
   for k,v in pairs(p or {}) do o[k]=v end
   function o:set(t) for k,v in pairs(t) do self[k]=v end end
-  function o:clear_flag() end
-  function o:add_flag() end
+  function o:clear_flag(f) if f == 4 then self.hidden = false end end
+  function o:add_flag(f) if f == 4 then self.hidden = true end end
   function o:Anim(a) function a:set(t) for k,v in pairs(t) do self[k]=v end; self.fresh=true end
     anims[#anims+1]=a; return a end
   if parent then table.insert(parent.kids,o) else root_obj=o end
@@ -29,7 +29,7 @@ M.Timer = function(t) t.delete=function(s) s.dead=true end; timers[#timers+1]=t;
 M.HOR_RES=function() return 212 end
 M.VER_RES=function() return 520 end
 M.OPA=function(v) return v end
-M.FLAG={SCROLLABLE=1,EVENT_BUBBLE=2}
+M.FLAG={SCROLLABLE=1,EVENT_BUBBLE=2,HIDDEN=4}
 package.loaded.lvgl = M
 package.loaded.dataman = {subscribe=function(k,o,cb) subs[k]={o,cb} end}
 function send(k,v) subs[k][2](subs[k][1], v*256) end
@@ -48,6 +48,7 @@ def load(p):
 def render():
     frame = Image.new("RGBA", (212, 520), (0, 0, 0, 255))
     def draw(o, ox, oy):
+        if o.hidden: return
         x, y = ox + o.x, oy + o.y
         if o.kind == "img":
             im = load(o.src)
