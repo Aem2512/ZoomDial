@@ -3,17 +3,23 @@
 A zoomed-in, animated hour dial for the Xiaomi Smart Band 11 (212x520).
 The hour hand stays on screen centre and the dial moves under it.
 
-Status: **do not install Zoom Dial builds.** Both made a Band 11 restart and the
-cause is not known yet.
+Inspired by a zoomed Pixel Watch dial: hour lines and upright numbers on a
+huge circle, one hand from edge to edge. No digital clock.
+
+- Live face (Lua): the dial glides 1:1 with the hand every minute. On wake it
+  sweeps from the full hour (what the AOD shows) to the exact time.
+- AOD (native, no Lua): the same view resting on the full hour, dimmed, built
+  from four 212x130 picture lists chosen by the hour, like the AOD test that
+  worked on the band.
+- Nothing is drawn while the screen is off, and no timers are made or deleted.
 
 ## Build
-The workflow currently builds only test 1 (`tools/build_test1.py`): a still face
-with a tiny AOD and no animation. Download the `AodTest` artifact and install
-`AodTest.bin`.
+The workflow builds `tools/build.py`. Download the `ZoomDial` artifact and
+install `ZoomDial.bin` with the Mi Band 11 watch faces app.
 
 ## Change the look
-- Sizes and timing: `CFG` in `src/main.lua`; the AOD geometry is in `tools/build.py`
-- Hand colour and number size: top of `tools/build.py`
+- Dial geometry, colours and AOD: top of `tools/build.py`
+- Glide and wake timing: `CFG` in `src/main.lua`
 
 ## Credits
 Project layout and build flow follow ljbatwh/number-park-watchface and
