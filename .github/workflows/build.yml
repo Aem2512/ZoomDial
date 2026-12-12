@@ -27,6 +27,7 @@ jobs:
           Remove-Item -LiteralPath (Join-Path $dir 'adb.exe') -ErrorAction SilentlyContinue
           "EASYFACE=$(Join-Path $dir 'Compiler.exe')" >> $env:GITHUB_ENV
       - run: python tools/build.py --compiler "$env:EASYFACE" --version $env:GITHUB_RUN_NUMBER
+      - run: python tools/repack.py
       - uses: actions/upload-artifact@v4
         with:
           name: ZoomDial
