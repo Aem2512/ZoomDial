@@ -10,6 +10,7 @@ local CFG = {
     W = 212, H = 520,
     STEP_MS = 700,     -- glide for each new minute
     WAKE_MS = 1200,    -- sweep from the full hour (the AOD) when the screen turns on
+    SETTLE_MS = 100,   -- wait for all four time digits before gliding
 }
 local C = L.dial // 2
 
@@ -71,6 +72,9 @@ local function spring(t)
 end
 
 local from, delta = 0, 0
+local target = nil
+local screenOn = true
+local pending = false
 -- One animation, made once and reused: no timers are created or deleted.
 local anim = dial:Anim {
     run = false, start_value = 0, end_value = STEPS, duration = CFG.STEP_MS,
@@ -88,10 +92,22 @@ local function glide(target, ms)
     }
 end
 
+-- The band sends the four digits one by one (10:19 -> 10:20 can pass 10:29
+-- or 10:10 on the way). Wait until they stop changing, then glide once.
+-- Also an animation, made once and reused, so still no timers.
+local settle = dial:Anim {
+    run = false, start_value = 0, end_value = 1, duration = CFG.SETTLE_MS,
+    repeat_count = 1, path = "linear",
+    exec_cb = function(_, v)
+        if v >= 1 and pending then
+            pending = false
+            if screenOn then glide(target, CFG.STEP_MS) end
+        end
+    end,
+}
+
 local digits = {}
 local LIMIT = { 2, 9, 5, 9 }
-local target = nil
-local screenOn = true
 
 -- The AOD rests on the full hour.
 local function fullHour() return target - target % 3000 end
@@ -104,11 +120,11 @@ local function update()
     local first = target == nil
     target = new
     if not screenOn then return end      -- nothing is drawn while the screen is off
-    if first then apply(new) else glide(new, CFG.STEP_MS) end
+    if first then apply(new); return end
+    pending = true
+    settle:set { start_value = 0, end_value = 1, duration = CFG.SETTLE_MS, path = "linear", run = true }
 end
 
--- The four digits can arrive one by one (09:59 -> 10:00). Each one just
--- re-aims the same glide from where the hand is, so the last one wins.
 for i, key in ipairs { "timeHourHigh", "timeHourLow", "timeMinuteHigh", "timeMinuteLow" } do
     dataman.subscribe(key, dial, function(_, value)
         if type(value) ~= "number" or value < 0 then return end
@@ -123,7 +139,9 @@ function ScreenStateChangedCB(previous, current, reason)
     if current ~= "ON" then
         if screenOn then
             screenOn = false
+            pending = false
             pcall(function() anim:stop() end)
+            pcall(function() settle:stop() end)
         end
     elseif not screenOn or previous ~= "ON" then
         screenOn = true
