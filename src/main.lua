@@ -11,6 +11,7 @@ local CFG = {
     STEP_MS = 700,     -- glide for each new minute
     WAKE_MS = 1200,    -- sweep from the full hour (the AOD) when the screen turns on
     SETTLE_MS = 100,   -- wait for all four time digits before gliding
+    TAP_MS = 450,      -- longest gap between the taps of a triple tap
 }
 local C = L.dial // 2
 
@@ -37,11 +38,41 @@ for n = 0, 11 do
     lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
 end
 
+-- Hand colour: red, orange, teal, blue, purple, mint, grey, hollow (tools/build.py).
+-- Triple tap steps to the next one; the pick is saved in a small file.
+local SAVE = { "/data/zoomdial_hand", SCRIPT_PATH .. "hand.cfg" }
+local function loadColor()
+    for _, path in ipairs(SAVE) do
+        local ok, n = pcall(function()
+            local f = io.open(path, "r")
+            if not f then return nil end
+            local v = tonumber(f:read("l"))
+            f:close()
+            return v
+        end)
+        if ok and n and n >= 0 and n < L.hands then return math.floor(n) end
+    end
+    return L.hand_default
+end
+local function saveColor(n)
+    for _, path in ipairs(SAVE) do
+        local ok, done = pcall(function()
+            local f = io.open(path, "w")
+            if not f then return false end
+            f:write(tostring(n))
+            f:close()
+            return true
+        end)
+        if ok and done then return end
+    end
+end
+local color = loadColor()
+
 -- The hand always passes through the screen centre, so it only rotates.
 local HW, HL = L.hand[1], L.hand[2]
 local hand = lvgl.Image(root, {
     x = CFG.W // 2 - HW // 2, y = CFG.H // 2 - HL // 2,
-    src = SCRIPT_PATH .. "hand.png",
+    src = SCRIPT_PATH .. "hand" .. color .. ".png",
 })
 hand:set { pivot = { x = HW // 2, y = HL // 2 } }
 
@@ -134,6 +165,29 @@ for i, key in ipairs { "timeHourHigh", "timeHourLow", "timeMinuteHigh", "timeMin
         update()
     end)
 end
+
+-- Triple tap: three taps, each within TAP_MS of the one before.
+-- A see-through layer on top takes the taps; an animation (made once) times the gap.
+local taps = 0
+local tapWindow = dial:Anim {
+    run = false, start_value = 0, end_value = 1, duration = CFG.TAP_MS,
+    repeat_count = 1, path = "linear",
+    exec_cb = function(_, v) if v >= 1 then taps = 0 end end,
+}
+local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
+touch:onClicked(function()
+    taps = taps + 1
+    if taps >= 3 then
+        taps = 0
+        pcall(function() tapWindow:stop() end)
+        color = (color + 1) % L.hands
+        hand:set { src = SCRIPT_PATH .. "hand" .. color .. ".png" }
+        hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
+        saveColor(color)
+        return
+    end
+    tapWindow:set { start_value = 0, end_value = 1, duration = CFG.TAP_MS, path = "linear", run = true }
+end)
 
 function ScreenStateChangedCB(previous, current, reason)
     if current ~= "ON" then

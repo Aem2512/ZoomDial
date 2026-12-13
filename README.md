@@ -8,6 +8,8 @@ huge circle, one hand from edge to edge. No digital clock.
 
 - Live face (Lua): the dial glides 1:1 with the hand every minute. On wake it
   sweeps from the full hour (what the AOD shows) to the exact time.
+- Triple tap the face to change the hand colour: red, orange, teal, blue,
+  purple, mint, grey, hollow. The pick is saved and kept after a restart.
 - AOD (native screen, no Lua): the dial resting on the full hour with hollow
   dots, lines and numbers and no hand. Every shape is a small picture shown
   only at its hour, so the raw pictures stay around 2 MB.

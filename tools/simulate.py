@@ -17,6 +17,7 @@ local function new(kind, parent, p)
   function o:set(t) for k,v in pairs(t) do self[k]=v end end
   function o:clear_flag(f) if f == 4 then self.hidden = false end end
   function o:add_flag(f) if f == 4 then self.hidden = true end end
+  function o:onClicked(cb) self.click = cb end
   function o:Anim(a) function a:set(t) for k,v in pairs(t) do self[k]=v end; self.fresh=true end
     anims[#anims+1]=a; return a end
   if parent then table.insert(parent.kids,o) else root_obj=o end

@@ -27,6 +27,15 @@ DOT = 10                          # diameter of the dots every 10 minutes
 RING = 2                          # outline width of the hollow AOD shapes
 HAND_LEN = math.ceil(math.hypot(W, H)) + 8                     # edge to edge at any angle
 HAND_W = 4
+# Triple tap on the face steps through these hand colours (src/main.lua saves the pick).
+# None is the hollow hand: a white outline, a bit wider so the gap shows.
+HAND_COLORS = [
+    ("red", (242, 72, 61)), ("orange", (255, 138, 61)), ("teal", (0, 184, 170)),
+    ("blue", (66, 133, 244)), ("purple", (167, 112, 255)), ("mint", (88, 224, 166)),
+    ("grey", (105, 105, 105)), ("hollow", None),
+]
+HAND_DEFAULT = 1                  # orange
+HOLLOW_HAND = (6, 1.5)            # width, outline (px)
 
 LIVE = dict(color=(255, 255, 255), hollow=False, hand=(255, 138, 61), hand_w=HAND_W)
 # The AOD: the dial resting on the full hour, hollow, no hand (packed by tools/repack.py).
@@ -104,12 +113,21 @@ def sector(n, style):
     box = im.getbbox()
     return im.crop(box), box[:2]
 
-def hand_image(style, length=HAND_LEN):
-    """The hand as an upright picture; the Lua face rotates it around its centre."""
+def hand_image(style, length=HAND_LEN, color=None):
+    """The hand as an upright picture; the Lua face rotates it around its centre.
+    color: an RGB tuple, None for the style's own colour, or "hollow"."""
     box_w = style["hand_w"] + 4
     im = Image.new("RGBA", (box_w * SS, length * SS), (0, 0, 0, 0))
-    x0 = (box_w - style["hand_w"]) * SS // 2
-    ImageDraw.Draw(im).rectangle([x0, 0, x0 + style["hand_w"] * SS - 1, length * SS - 1], fill=style["hand"] + (255,))
+    d = ImageDraw.Draw(im)
+    if color == "hollow":
+        w, ring = HOLLOW_HAND
+        x0 = round((box_w - w) * SS / 2)
+        r = round(ring * SS)
+        d.rectangle([x0, 0, x0 + w * SS - 1, length * SS - 1], fill=(255, 255, 255, 255))
+        d.rectangle([x0 + r, r, x0 + w * SS - 1 - r, length * SS - 1 - r], fill=(0, 0, 0, 0))
+    else:
+        x0 = (box_w - style["hand_w"]) * SS // 2
+        d.rectangle([x0, 0, x0 + style["hand_w"] * SS - 1, length * SS - 1], fill=(color or style["hand"]) + (255,))
     return im.resize((box_w, length), Image.LANCZOS)
 
 _sectors = {}
@@ -144,10 +162,11 @@ def assets(app):
     for n, (im, (x, y)) in enumerate(sectors(LIVE)):
         im.save(app / f"s{n}.png")
         places.append(f"{{{x},{y}}}")
-    hand = hand_image(LIVE)
-    hand.save(app / "hand.png")
-    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, sectors={%s}}\n"
-            % (DIAL, CAMERA_R, hand.width, hand.height, ",".join(places)))
+    for n, (_, rgb) in enumerate(HAND_COLORS):
+        hand = hand_image(LIVE, color=rgb or "hollow")
+        hand.save(app / f"hand{n}.png")
+    return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, hands=%d, hand_default=%d, sectors={%s}}\n"
+            % (DIAL, CAMERA_R, hand.width, hand.height, len(HAND_COLORS), HAND_DEFAULT, ",".join(places)))
 
 def label(text, size, color=(255, 255, 255), box=None):
     f = font(size)
