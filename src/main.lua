@@ -106,16 +106,21 @@ local from, delta = 0, 0
 local target = nil
 local screenOn = true
 local pending = false
+local waking = false    -- the wake sweep is running
+local wakeHour = 0      -- the full hour it started from
 -- One animation, made once and reused: no timers are created or deleted.
 local anim = dial:Anim {
     run = false, start_value = 0, end_value = STEPS, duration = CFG.STEP_MS,
     repeat_count = 1, path = "linear",
-    exec_cb = function(_, v) apply(round(from + delta * spring(v / STEPS))) end,
+    exec_cb = function(_, v)
+        apply(round(from + delta * spring(v / STEPS)))
+        if v >= STEPS then waking = false end
+    end,
 }
 
 local function glide(target, ms)
     local d = (target - shown + 18000) % 36000 - 18000   -- shortest way
-    if d == 0 then return end
+    if d == 0 then waking = false; return end
     from, delta = shown, d                                -- a new glide starts from where the hand is
     anim:set {
         start_value = 0, end_value = STEPS,
@@ -132,7 +137,17 @@ local settle = dial:Anim {
     exec_cb = function(_, v)
         if v >= 1 and pending then
             pending = false
-            if screenOn then glide(target, CFG.STEP_MS) end
+            if not screenOn then return end
+            if waking then
+                -- The band sends the time a moment after waking when the screen
+                -- was off long: aim the same wake sweep at it, at wake speed
+                -- (the hour too, if it changed while asleep).
+                local h = target - target % 3000
+                if h ~= wakeHour then wakeHour = h; apply(h) end
+                glide(target, CFG.WAKE_MS)
+            else
+                glide(target, CFG.STEP_MS)
+            end
         end
     end,
 }
@@ -194,6 +209,7 @@ function ScreenStateChangedCB(previous, current, reason)
         if screenOn then
             screenOn = false
             pending = false
+            waking = false
             pcall(function() anim:stop() end)
             pcall(function() settle:stop() end)
         end
@@ -201,7 +217,9 @@ function ScreenStateChangedCB(previous, current, reason)
         screenOn = true
         if target then
             -- the AOD showed the full hour, so start there and sweep to the minute
-            apply(fullHour())
+            waking = true
+            wakeHour = fullHour()
+            apply(wakeHour)
             glide(target, CFG.WAKE_MS)
         end
     end
