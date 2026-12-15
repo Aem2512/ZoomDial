@@ -4,7 +4,7 @@ data/istanbul_turktakvim.csv is the takvim's own table (downloaded from
 turktakvim.com "Diğer Vakitler"), one row per day. Nothing is calculated here:
 the face looks up today's row.
 
-On the dial, for the next hours:
+Zoom Namaz (style "dial"), for the next hours:
 - the name of each time, in its colour, just outside the dial at the exact time;
 - the dial's own 10-minute dots, coloured by the span they fall in: the earlier
   time's colour, and red in every kerahat span (Güneş -> İşrak, Zeval -> Öğle,
@@ -12,6 +12,8 @@ On the dial, for the next hours:
   A kerahat starts on the dot at or before its time (early), a prayer span on
   the dot at or after its time (late): İsfirar 16:59 turns 16:50 red, Akşam
   17:44 starts at 17:50.
+Zoom Vakit (style "ring") keeps the dial white: on an outer ring, a white dot at
+each time and small dots between times in the same colours (red over kerahat).
 src/main.lua places them; this file draws the pictures and the Lua table.
 """
 import csv, datetime, math
@@ -51,6 +53,14 @@ LABEL_SIZES = (19, 18, 17, 16, 15)  # the largest that never collides is used
 LABEL_GAP = 9                      # px kept free between two names
 BEHIND = 120                        # a passed time leaves the dial 2 h later (long off screen)
 BOX = 2 * (LABEL_R + 52)            # the names' canvas, a bit wider than the dial
+
+# Zoom Vakit (style "ring") instead keeps the dial white and puts everything on an
+# outer ring: a white dot at each time and small dots between times.
+RING_R = 455                        # just outside the hour lines (440)
+MARK_D = 7                          # white dot at each time
+SMALL_D = 4                         # the dots between times
+STEP = 3                            # minutes between them
+WHITE = (255, 255, 255)
 
 
 def rows():
@@ -142,24 +152,44 @@ def label_size(font_path, days):
             return size
     raise SystemExit("prayer names collide even at the smallest size")
 
-def assets(app, font_path):
-    """Pictures for the dial and the Lua table `require_vakit`."""
+def plain_dot(d, color, ss=4):
+    im = Image.new("L", ((d + 2) * ss, (d + 2) * ss), 0)
+    ImageDraw.Draw(im).ellipse([ss, ss, (d + 1) * ss - 1, (d + 1) * ss - 1], fill=255)
+    im = im.resize((d + 2, d + 2), Image.LANCZOS)
+    out = Image.new("RGBA", im.size, color + (0,))
+    out.putalpha(im)
+    return out
+
+def assets(app, font_path, style="dial"):
+    """Pictures and the Lua table `require_vakit`. style "dial": Zoom Namaz, the dial's
+    own dots coloured; "ring": Zoom Vakit, an outer ring of dots."""
     days = rows()
     size = label_size(font_path, days)
     print(f"prayer names: {size} px")
     labs = labels(font_path, size)
     for i, im in enumerate(labs):
         im.save(app / f"v{i}.png")
-    for i, c in enumerate(DOT_COLORS):
-        dot = cover_dot(c)
-        dot.save(app / f"vd{i}.png")
+    if style == "ring":
+        for i, c in enumerate(DOT_COLORS):
+            dot = plain_dot(SMALL_D, c)
+            dot.save(app / f"vd{i}.png")
+        mark = plain_dot(MARK_D, WHITE)
+        mark.save(app / "vm.png")
+        table = {d: t for d, t in days}
+        pool = max(len(events(d, now, table, "ring")[1]) for d, _ in days for now in range(0, 1440, 20))
+        extra = "mark={%d,%d}, ring=%d, step=%d, pool=%d, " % (*mark.size, RING_R, STEP, pool)
+    else:
+        for i, c in enumerate(DOT_COLORS):
+            dot = cover_dot(c)
+            dot.save(app / f"vd{i}.png")
+        extra = "dot_r=%d, " % DOT_R
     data = "".join("%02d%02d" % divmod(m, 60) for _, t in days for m in t)
     first = days[0][0]
-    return ("local require_vakit = {base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, dot={%d,%d}, "
-            "dot_r=%d, label_r=%d, box=%d, behind=%d, spans={%s}}\n"
-            % (first.year, first.month, first.day, len(days), len(NAMES), data,
-               ",".join("{%d,%d}" % im.size for im in labs), *dot.size,
-               DOT_R, LABEL_R, BOX, BEHIND,
+    return ("local require_vakit = {style=\"%s\", base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, "
+            "dot={%d,%d}, %slabel_r=%d, box=%d, behind=%d, spans={%s}}\n"
+            % (style, first.year, first.month, first.day, len(days), len(NAMES), data,
+               ",".join("{%d,%d}" % im.size for im in labs), *dot.size, extra,
+               LABEL_R, BOX, BEHIND,
                ",".join("{%d,%d,%d,%d}" % (a + 1, b + 1, DOT_COLORS.index(c), k) for a, b, c, k in SPANS)))
 
 def dot_minutes():
@@ -176,9 +206,10 @@ def color_at(t, spans):
             hit = c
     return hit
 
-def events(day, now_min, table=None):
+def events(day, now_min, table=None, style="dial"):
     """What the face shows at now_min (minutes from today's midnight): same rules as src/main.lua.
-    Returns [(name index, minute)], {dot minute of the turn: colour index}."""
+    Returns [(name index, minute)] and, for "dial", {dial dot minute of the turn: colour index},
+    for "ring", [(minute, colour index)] of the small dots between times."""
     table = table or {d: t for d, t in rows()}
     ev, spans = {}, []
     lo, hi = now_min - BEHIND, now_min + 720 - BEHIND
@@ -191,6 +222,15 @@ def events(day, now_min, table=None):
             if lo <= m < hi:
                 ev[i] = m
         spans += [(k * 1440 + t[a], k * 1440 + t[b], DOT_COLORS.index(c), kerahat) for a, b, c, kerahat in SPANS]
+    if style == "ring":
+        dots = []
+        for s, e, c, _ in spans:
+            m = s + STEP
+            while m < e - STEP / 2:
+                if lo <= m < hi:
+                    dots.append((m, c))
+                m += STEP
+        return sorted(ev.items()), dots
     dots = {}
     for m12 in dot_minutes():
         t = lo + (m12 - lo) % 720
@@ -199,14 +239,13 @@ def events(day, now_min, table=None):
             dots[m12] = c
     return sorted(ev.items()), dots
 
-def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
+def overlay(frame, hand_deg, camera_r, day, now_min, font_path, style="dial"):
     """Draw the prayer layer onto a screen frame (for the preview), as the Lua face places it."""
     W, H = frame.size
     a = math.radians(hand_deg)
     cx, cy = W / 2 - camera_r * math.sin(a), H / 2 + camera_r * math.cos(a)
     labs = labels(font_path, label_size(font_path, rows()))
-    covers = [cover_dot(c) for c in DOT_COLORS]
-    ev, dots = events(day, now_min)
+    ev, dots = events(day, now_min, style=style)
 
     def put(im, minute, r, turn=None):
         deg = (minute % 720) * 0.5
@@ -218,8 +257,16 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
         layer.paste(im, (round(x - im.width / 2), round(y - im.height / 2)))
         frame.alpha_composite(layer)
 
-    for m12, c in dots.items():
-        put(covers[c], m12, DOT_R)
+    if style == "ring":
+        small = [plain_dot(SMALL_D, c) for c in DOT_COLORS]
+        for m, c in dots:
+            put(small[c], m, RING_R)
+        for i, m in ev:
+            put(plain_dot(MARK_D, WHITE), m, RING_R)
+    else:
+        covers = [cover_dot(c) for c in DOT_COLORS]
+        for m12, c in dots.items():
+            put(covers[c], m12, DOT_R)
     for i, m in ev:
         put(labs[i], m, LABEL_R, turn=lambda d: d - 180 if 90 < d < 270 else d)
     return frame

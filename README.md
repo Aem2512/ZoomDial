@@ -24,13 +24,16 @@ own colour, and the dial's 10-minute dots take the colour of the span they fall
 in: red over every kerahat (Güneş to İşrak, Zeval to Öğle, İsfirar to Akşam,
 İştibak to Yatsı, starting on the dot before), the earlier time's colour
 otherwise (starting on the dot after), white in kuşluk and at night.
+`ZoomVakit.bin` (Zoom Vakit) is the same with the dial left white: an outer ring
+carries a white dot at each time and small dots between times in the same
+colours, red over every kerahat. Own id and name, own hand colour.
 The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
 `data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
 looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.
 
 ## Build
 `python tools/build.py` draws the pictures and the Lua face, then
-`python tools/repack.py` packs `dist/ZoomDial.bin`. The workflow runs both;
+`python tools/repack.py` packs `dist/ZoomDial.bin`, `ZoomNamaz.bin` and `ZoomVakit.bin`. The workflow runs both;
 download the `ZoomDial` artifact and install `ZoomDial.bin` with the Mi Band 11
 watch faces app.
 

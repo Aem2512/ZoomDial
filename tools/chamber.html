@@ -14,7 +14,7 @@
   --fg: #e9edf2;
   --muted: #8b95a3;
   --accent: #ff8a3d;          /* the face's default hand */
-  --amber: #ffb020;           /* kerahat */
+  --red: #ff453a;             /* kerahat */
   --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
   color-scheme: dark;
@@ -68,7 +68,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .check { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
 .check input { accent-color: var(--accent); width: 16px; height: 16px; }
 .note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 60ch; }
-.note b { color: var(--amber); font-weight: 600; }
+.note b { color: var(--red); font-weight: 600; }
 #err { margin: 0; color: #ff6b5e; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 @media (max-width: 760px) {
   .wrap { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-block: 18px 32px; }
@@ -93,6 +93,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
       <div class="seg" id="faces">
         <button id="f-dial" data-face="dial" aria-pressed="false">Zoom Dial</button>
         <button id="f-namaz" data-face="namaz" aria-pressed="true">Zoom Namaz</button>
+        <button id="f-vakit" data-face="vakit" aria-pressed="false">Zoom Vakit</button>
       </div>
     </div>
 
@@ -142,8 +143,8 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
     </div>
 
     <p class="note">The AOD rests on the full hour; waking sweeps to the exact time.
-      Zoom Namaz shows the Türkiye Takvimi times for Istanbul on the outer ring, with
-      the kerahat spans as <b>amber dots</b>.</p>
+      Zoom Namaz and Zoom Vakit show the Türkiye Takvimi times for Istanbul, every
+      kerahat span in <b>red</b>: Namaz colours the dial's own dots, Vakit adds an outer ring.</p>
     <p id="err" hidden></p>
   </section>
 </main>
@@ -242,7 +243,7 @@ function __dump()
 end
 `;
 
-const FACES = { dial: "faces/dial/", namaz: "faces/namaz/" };
+const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/" };
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen"), g = canvas.getContext("2d");
 const dpr = Math.min(3, window.devicePixelRatio || 1);

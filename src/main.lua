@@ -38,8 +38,8 @@ for n = 0, 11 do
     lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
 end
 
--- Zoom Namaz only: the prayer ring (dots, names, kerahat arcs) lies just outside
--- the dial, so it gets its own, slightly larger canvas that moves with the dial.
+-- Zoom Namaz and Zoom Vakit: the prayer names (and Zoom Vakit's ring of dots) lie just
+-- outside the dial, so they get their own, slightly larger canvas that moves with the dial.
 local V = require_vakit
 local ring, RC
 if V then
@@ -192,41 +192,54 @@ for i, key in ipairs { "timeHourHigh", "timeHourLow", "timeMinuteHigh", "timeMin
     end)
 end
 
--- Prayer times (Zoom Namaz): today's row of the Türkiye Takvimi table (tools/vakit.py),
--- shown for the next 12 hours (from BEHIND minutes ago), so no time shows twice
--- on the 12-hour dial. Nothing is calculated, only looked up.
--- The dial's own 10-minute dots take the colour of the span they fall in; the names
--- sit just outside the dial at the exact times.
+-- Prayer times (Zoom Namaz, Zoom Vakit): today's row of the Türkiye Takvimi table
+-- (tools/vakit.py), shown for the next 12 hours (from BEHIND minutes ago), so no time
+-- shows twice on the 12-hour dial. Nothing is calculated, only looked up.
+-- Both put the names just outside the dial at the exact times. Then:
+--   style "dial" (Zoom Namaz): the dial's own 10-minute dots take the colour of their span;
+--   style "ring" (Zoom Vakit): an outer ring, a white dot at each time and small
+--   coloured dots between times.
 if V then
     local HIDDEN = lvgl.FLAG.HIDDEN
+    local RING = V.style == "ring"
     local BASE = os.time { year = V.base[1], month = V.base[2], day = V.base[3], hour = 12 }
+    local DW, DH = V.dot[1], V.dot[2]
     local function show(o, on)
         if on then o:clear_flag(HIDDEN) else o:add_flag(HIDDEN) end
     end
+    local function hidden(parent, src)
+        local o = lvgl.Image(parent, { x = 0, y = 0, src = SCRIPT_PATH .. src })
+        o:add_flag(HIDDEN)
+        return o
+    end
+    -- top-left for a picture of size w x h centred at minute m of the turn, radius r
+    local function at(c, m, r, w, h)
+        local a = math.rad((m % 720) * 0.5)
+        return round(c + r * math.sin(a) - w / 2), round(c - r * math.cos(a) - h / 2)
+    end
 
-    -- one coloured cover per dial dot (:10 to :50 of every hour), fixed on the dial
-    local covers = {}
-    local DW, DH = V.dot[1], V.dot[2]
-    for h = 0, 11 do
-        for k = 1, 5 do
-            local m12 = h * 60 + k * 10
-            local a = math.rad(m12 * 0.5)
-            local o = lvgl.Image(dial, {
-                x = round(C + V.dot_r * math.sin(a) - DW / 2),
-                y = round(C - V.dot_r * math.cos(a) - DH / 2),
-                src = SCRIPT_PATH .. "vd0.png",
-            })
-            o:add_flag(HIDDEN)
-            covers[#covers + 1] = { obj = o, m12 = m12, color = 0 }
+    local covers, smalls, marks = {}, {}, {}
+    if RING then
+        -- under the names: the small dots, then the white dots at the times
+        for i = 1, V.pool do smalls[i] = { obj = hidden(ring, "vd0.png"), color = 0 } end
+        for i = 1, V.n do marks[i] = hidden(ring, "vm.png") end
+    else
+        -- one coloured cover per dial dot (:10 to :50 of every hour), fixed on the dial
+        for h = 0, 11 do
+            for k = 1, 5 do
+                local m12 = h * 60 + k * 10
+                local o = hidden(dial, "vd0.png")
+                local x, y = at(C, m12, V.dot_r, DW, DH)
+                o:set { x = x, y = y }
+                covers[#covers + 1] = { obj = o, m12 = m12, color = 0 }
+            end
         end
     end
 
     local names = {}
     for i = 1, V.n do
-        local o = lvgl.Image(ring, { x = 0, y = 0, src = SCRIPT_PATH .. "v" .. (i - 1) .. ".png" })
-        o:add_flag(HIDDEN)
-        o:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
-        names[i] = o
+        names[i] = hidden(ring, "v" .. (i - 1) .. ".png")
+        names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
     end
 
     -- the times of day k (days from V.base), in minutes from midnight
@@ -252,7 +265,7 @@ if V then
         return math.floor((noon - BASE) / 86400 + 0.5)
     end
 
-    -- A kerahat starts on the dot at or before its time (early) and wins;
+    -- Dial dots: a kerahat starts on the dot at or before its time (early) and wins;
     -- a prayer span starts on the dot at or after its time (late).
     local function colorAt(t, spans)
         local hit = nil
@@ -265,6 +278,13 @@ if V then
             end
         end
         return hit
+    end
+
+    local function setColor(c, col)
+        if col ~= c.color then
+            c.color = col
+            c.obj:set { src = SCRIPT_PATH .. "vd" .. col .. ".png" }
+        end
     end
 
     local last = nil
@@ -285,38 +305,63 @@ if V then
                 end
             end
         end
-        local cols = {}
-        for i, c in ipairs(covers) do
-            cols[i] = colorAt(lo + (c.m12 - lo) % 720, spans) or "-"
-        end
-        -- only touch the objects when what the dial shows changes
         local key = {}
         for i = 1, V.n do key[i] = ev[i] and (ev[i] % 720) or "-" end
-        key = table.concat(key, ",") .. "|" .. table.concat(cols, ",")
+        local dm, dc = {}, {}
+        if RING then
+            -- small dots every STEP minutes between two times, inside the window
+            for _, s in ipairs(spans) do
+                local m = s[1] + V.step
+                while m < s[2] - V.step / 2 and #dm < V.pool do
+                    if m >= lo and m < hi then
+                        local j = #dm + 1
+                        dm[j], dc[j] = m % 720, s[3]
+                    end
+                    m = m + V.step
+                end
+            end
+            key[#key + 1] = table.concat(dm, ",")
+        else
+            for i, c in ipairs(covers) do
+                dc[i] = colorAt(lo + (c.m12 - lo) % 720, spans) or "-"
+            end
+            key[#key + 1] = table.concat(dc, ",")
+        end
+        -- only touch the objects when what the face shows changes
+        key = table.concat(key, ",")
         if key == last then return end
         last = key
-        for i, c in ipairs(covers) do
-            local col = cols[i]
-            show(c.obj, col ~= "-")
-            if col ~= "-" and col ~= c.color then
-                c.color = col
-                c.obj:set { src = SCRIPT_PATH .. "vd" .. col .. ".png" }
+
+        if RING then
+            for i, c in ipairs(smalls) do
+                show(c.obj, dm[i])
+                if dm[i] then
+                    setColor(c, dc[i])
+                    local x, y = at(RC, dm[i], V.ring, DW, DH)
+                    c.obj:set { x = x, y = y }
+                end
+            end
+        else
+            for i, c in ipairs(covers) do
+                show(c.obj, dc[i] ~= "-")
+                if dc[i] ~= "-" then setColor(c, dc[i]) end
             end
         end
         for i = 1, V.n do
             local m = ev[i]
             show(names[i], m)
+            if RING then show(marks[i], m) end
             if m then
-                local a = math.rad((m % 720) * 0.5)
-                local w, h = V.labels[i][1], V.labels[i][2]
-                names[i]:set {
-                    x = round(RC + V.label_r * math.sin(a) - w / 2),
-                    y = round(RC - V.label_r * math.cos(a) - h / 2),
-                }
+                local x, y = at(RC, m, V.label_r, V.labels[i][1], V.labels[i][2])
+                names[i]:set { x = x, y = y }
                 -- names run along the ring, never upside down
                 local deg = (m % 720) * 0.5
                 if deg > 90 and deg < 270 then deg = deg - 180 end
                 names[i]:set { angle = round(deg * 10) % 3600 }
+                if RING then
+                    local mx, my = at(RC, m, V.ring, V.mark[1], V.mark[2])
+                    marks[i]:set { x = mx, y = my }
+                end
             end
         end
     end

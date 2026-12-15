@@ -214,7 +214,8 @@ def diag_aod(name, with_list):
         ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
     return make
 
-def project(out, aod=None, namaz=False):
+def project(out, aod=None, vakit_style=None, save="zoomdial_hand"):
+    """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
     # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
     app = out / "app/lua"
@@ -223,17 +224,19 @@ def project(out, aod=None, namaz=False):
     (out / "output").mkdir()
     table = assets(app)
     # each face keeps its own hand colour
-    table += 'require_layout.save = "%s"\n' % ("zoomnamaz_hand" if namaz else "zoomdial_hand")
-    if namaz:
+    table += 'require_layout.save = "%s"\n' % save
+    if vakit_style:
         import vakit
-        table += "require_layout.hand_default = 0\n"     # Zoom Namaz starts with the red hand
-        table += vakit.assets(app, ROOT / "tools/font.woff")
+        table += "require_layout.hand_default = 0\n"     # the prayer faces start with the red hand
+        table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
-    if namaz:
-        # 15 Dec 2026, 17:10: the evening kerahat (İsfirar 16:59 -> Akşam 17:44) under the hand
+    if vakit_style:
+        # 15 Dec 2026, 17:10: the ikindi kerahat (İsfirar 16:59 -> Akşam 17:44) under the red hand
         import datetime, vakit
-        preview = vakit.overlay(view(5 * 30 + 10 * 0.5, LIVE), 5 * 30 + 10 * 0.5, CAMERA_R,
-                                datetime.date(2026, 12, 15), 17 * 60 + 10, ROOT / "tools/font.woff").convert("RGB")
+        red = dict(LIVE, hand=HAND_COLORS[0][1])
+        preview = vakit.overlay(view(5 * 30 + 10 * 0.5, red), 5 * 30 + 10 * 0.5, CAMERA_R,
+                                datetime.date(2026, 12, 15), 17 * 60 + 10, ROOT / "tools/font.woff",
+                                vakit_style).convert("RGB")
     else:
         preview = view(10 * 30 + 10 * 0.5, LIVE).convert("RGB")      # 10:10
     preview.save(out / "preview.png")
@@ -272,7 +275,10 @@ def main():
     args = ap.parse_args()
     shutil.rmtree(ROOT / "build", ignore_errors=True)
     builds = [(ROOT / "build/face", None, FACE_ID, "ZoomDial.bin")]
-    project(ROOT / "build/namaz", namaz=True)      # Zoom Namaz: packed by tools/repack.py
+    # the prayer faces, packed by tools/repack.py: Zoom Namaz colours the dial's own dots,
+    # Zoom Vakit has an outer ring of dots
+    project(ROOT / "build/namaz", vakit_style="dial", save="zoomnamaz_hand")
+    project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand")
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)
