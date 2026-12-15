@@ -1,0 +1,392 @@
+<meta charset="utf-8">
+<title>Band Face Chamber</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
+<style>
+/* Layout: the band on its own dark stage, the test bench (clock, speed, screen) beside it; stacked on a phone.
+   One deliberate dark look: a band screen is judged against black. */
+:root {
+  --bg: #0b0d10;
+  --panel: #14181d;
+  --line: #252b33;
+  --fg: #e9edf2;
+  --muted: #8b95a3;
+  --accent: #ff8a3d;          /* the face's default hand */
+  --amber: #ffb020;           /* kerahat */
+  --body: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color-scheme: dark;
+}
+html, body { background: var(--bg); color: var(--fg); }
+body { font-family: var(--body); font-size: 15px; }
+.wrap {
+  display: grid; grid-template-columns: auto minmax(0, 420px); gap: 40px;
+  justify-content: center; align-items: start;
+  padding-block: 28px 40px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.stage { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.band {
+  padding: 14px; border-radius: 44px;
+  background: linear-gradient(160deg, #262b31, #121519 60%);
+  box-shadow: 0 0 0 1px #2e343c, 0 30px 60px -20px #000;
+}
+#screen {
+  display: block; height: min(70vh, 560px); aspect-ratio: 212 / 520; max-width: 100%;
+  border-radius: 30px; background: #000; touch-action: manipulation; cursor: pointer;
+}
+.hint { margin: 0; color: var(--muted); font-size: 13px; text-align: center; max-width: 28ch; }
+.panel { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
+h1 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; text-wrap: balance; }
+.sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.readout { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+#clock { font-family: var(--mono); font-weight: 700; font-size: 44px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+#date { color: var(--muted); font-size: 14px; }
+.chip {
+  font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--fg);
+}
+.chip.off { color: var(--muted); }
+.group { display: flex; flex-direction: column; gap: 8px; }
+.label { font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+button, input[type="date"], input[type="time"] {
+  font: 600 14px var(--body); color: var(--fg); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px;
+}
+button { cursor: pointer; font-variant-numeric: tabular-nums; }
+button:hover { border-color: #3a424d; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg { display: inline-flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; align-self: flex-start; }
+.seg button { border: 0; border-radius: 0; background: transparent; color: var(--muted); }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--fg); color: var(--bg); }
+#scr { border-color: var(--accent); }
+.check { display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: 13px; }
+.check input { accent-color: var(--accent); width: 16px; height: 16px; }
+.note { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; max-width: 60ch; }
+.note b { color: var(--amber); font-weight: 600; }
+#err { margin: 0; color: #ff6b5e; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+@media (max-width: 760px) {
+  .wrap { grid-template-columns: minmax(0, 1fr); gap: 26px; padding-block: 18px 32px; }
+  #screen { height: min(62vh, 520px); }
+}
+</style>
+
+<main class="wrap">
+  <section class="stage">
+    <div class="band"><canvas id="screen" width="212" height="520" aria-label="Band screen"></canvas></div>
+    <p class="hint">Tap the screen three times quickly to change the hand colour.</p>
+  </section>
+
+  <section class="panel">
+    <header>
+      <h1>Band Face Chamber</h1>
+      <p class="sub">Mi Band 11 · 212 × 520 · runs each face's own Lua</p>
+    </header>
+
+    <div class="group">
+      <span class="label">Face</span>
+      <div class="seg" id="faces">
+        <button id="f-dial" data-face="dial" aria-pressed="false">Zoom Dial</button>
+        <button id="f-namaz" data-face="namaz" aria-pressed="true">Zoom Namaz</button>
+      </div>
+    </div>
+
+    <div class="readout">
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+      <span id="state" class="chip">Screen on</span>
+    </div>
+
+    <div class="group">
+      <span class="label">Step the clock</span>
+      <div class="row" id="steps">
+        <button id="s-h-" data-step="-60">−1 h</button>
+        <button id="s-10-" data-step="-10">−10 min</button>
+        <button id="s-1-" data-step="-1">−1 min</button>
+        <button id="s-1" data-step="1">+1 min</button>
+        <button id="s-10" data-step="10">+10 min</button>
+        <button id="s-h" data-step="60">+1 h</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="label">Clock speed</span>
+      <div class="seg" id="speeds">
+        <button id="v-0" data-speed="0" aria-pressed="false">Pause</button>
+        <button id="v-1" data-speed="1" aria-pressed="true">1×</button>
+        <button id="v-60" data-speed="60" aria-pressed="false">1 min/s</button>
+        <button id="v-600" data-speed="600" aria-pressed="false">10 min/s</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="label">Set date and time</span>
+      <div class="row">
+        <input type="date" id="in-date" aria-label="Date">
+        <input type="time" id="in-time" aria-label="Time">
+        <button id="now">Now</button>
+      </div>
+    </div>
+
+    <div class="group">
+      <span class="label">Screen</span>
+      <div class="row">
+        <button id="scr">Turn off (AOD)</button>
+        <label class="check"><input type="checkbox" id="late"> Time arrives late after waking</label>
+      </div>
+    </div>
+
+    <p class="note">The AOD rests on the full hour; waking sweeps to the exact time.
+      Zoom Namaz shows the Türkiye Takvimi times for Istanbul on the outer ring, with
+      the kerahat spans as <b>amber dots</b>.</p>
+    <p id="err" hidden></p>
+  </section>
+</main>
+
+<script src="https://unpkg.com/fengari-web@0.1.4/dist/fengari-web.js"></script>
+<script>
+"use strict";
+const { lua, lauxlib, lualib, to_luastring } = fengari;
+const W = 212, H = 520;
+
+// A small LVGL + dataman for the face, written in Lua. Objects are tables; animations
+// run on the clock JS hands to __tick; __dump lists what is on screen, top last.
+const PRELUDE = `
+local now = 0
+local anims, subs, touch = {}, {}, nil
+local root
+local function new(kind, parent, p)
+  local o = { kind = kind, x = 0, y = 0, angle = 0, kids = {}, hidden = false }
+  for k, v in pairs(p or {}) do o[k] = v end
+  function o:set(t) for k, v in pairs(t) do self[k] = v end end
+  function o:add_flag(f) if f & 4 ~= 0 then self.hidden = true end end
+  function o:clear_flag(f) if f & 4 ~= 0 then self.hidden = false end end
+  function o:onClicked(cb) self.click = cb; touch = self end
+  function o:Anim(a)
+    local function start(s) s.t0 = now; s.active = true end
+    function a:set(t) for k, v in pairs(t) do self[k] = v end; if t.run then start(self) end end
+    function a:stop() self.active = false end
+    function a:start() start(self) end
+    if a.run then start(a) end
+    anims[#anims + 1] = a
+    return a
+  end
+  if parent then parent.kids[#parent.kids + 1] = o else root = o end
+  return o
+end
+package.loaded.lvgl = {
+  Object = function(parent, p) return new("obj", parent, p) end,
+  Image = function(parent, p) return new("img", parent, p) end,
+  HOR_RES = function() return ${W} end, VER_RES = function() return ${H} end,
+  OPA = function(v) return v end,
+  FLAG = { SCROLLABLE = 1, EVENT_BUBBLE = 2, HIDDEN = 4 },
+}
+package.loaded.dataman = { subscribe = function(k, o, cb) subs[k] = { o, cb } end }
+
+-- the face's clock: os.time() is the chamber's time
+SIM_EPOCH = 0
+local real_time = os.time
+os.time = function(t) if t then return real_time(t) end return SIM_EPOCH end
+-- files (the saved hand colour) live in memory
+local files = {}
+io = io or {}
+io.open = function(path, mode)
+  if mode == "w" then
+    local buf = {}
+    return { write = function(_, ...) for _, s in ipairs({ ... }) do buf[#buf + 1] = tostring(s) end end,
+             close = function() files[path] = table.concat(buf) end }
+  end
+  local s = files[path]
+  if not s then return nil end
+  return { read = function() return s end, close = function() end }
+end
+
+function __tick(ms, epoch)
+  now = ms; SIM_EPOCH = epoch
+  for i = 1, #anims do
+    local a = anims[i]
+    if a.active then
+      local d, el = a.duration or 0, ms - a.t0
+      local v
+      if d <= 0 or el >= d then v = a.end_value; a.active = false
+      else v = a.start_value + (a.end_value - a.start_value) * el / d end
+      a.exec_cb(a, math.floor(v))
+    end
+  end
+end
+function __time(h, m)
+  local keys = { "timeHourHigh", "timeHourLow", "timeMinuteHigh", "timeMinuteLow" }
+  local vals = { h // 10, h % 10, m // 10, m % 10 }
+  for i = 1, 4 do local s = subs[keys[i]]; if s then s[2](s[1], vals[i] * 256) end end
+end
+function __tap() if touch then touch.click(touch) end end
+function __screen(prev, cur) if ScreenStateChangedCB then ScreenStateChangedCB(prev, cur, "test") end end
+function __dump()
+  local out = {}
+  local function walk(o, ox, oy)
+    if o.hidden then return end
+    local x, y = ox + o.x, oy + o.y
+    if o.kind == "img" then
+      local p = o.pivot or { x = 0, y = 0 }
+      out[#out + 1] = o.src .. "|" .. x .. "|" .. y .. "|" .. (o.angle or 0) .. "|" .. p.x .. "|" .. p.y
+    end
+    for _, k in ipairs(o.kids) do walk(k, x, y) end
+  end
+  if root then walk(root, 0, 0) end
+  return table.concat(out, "\\n")
+end
+`;
+
+const FACES = { dial: "faces/dial/", namaz: "faces/namaz/" };
+const $ = (id) => document.getElementById(id);
+const canvas = $("screen"), g = canvas.getContext("2d");
+const dpr = Math.min(3, window.devicePixelRatio || 1);
+canvas.width = W * dpr; canvas.height = H * dpr;
+
+let L = null;            // the running face
+let faceName = "namaz";
+let screenOn = true, heldTime = false;
+let speed = 1, simBase = Date.now(), realBase = performance.now();
+let lastMinute = null;
+
+function fail(msg) { const e = $("err"); e.textContent = msg; e.hidden = false; }
+
+function run(code, name) {
+  if (lauxlib.luaL_loadbuffer(L, to_luastring(code), null, to_luastring(name)) !== lua.LUA_OK ||
+      lua.lua_pcall(L, 0, 0, 0) !== lua.LUA_OK) {
+    throw new Error(lua.lua_tojsstring(L, -1));
+  }
+}
+function call(fn, ...args) {
+  if (!L) return null;
+  lua.lua_getglobal(L, to_luastring(fn));
+  for (const a of args) {
+    if (typeof a === "number") Number.isInteger(a) ? lua.lua_pushinteger(L, a) : lua.lua_pushnumber(L, a);
+    else lua.lua_pushstring(L, to_luastring(a));
+  }
+  if (lua.lua_pcall(L, args.length, 1, 0) !== lua.LUA_OK) {
+    const msg = lua.lua_tojsstring(L, -1); lua.lua_pop(L, 1); fail(fn + ": " + msg); return null;
+  }
+  const r = lua.lua_type(L, -1) === lua.LUA_TSTRING ? lua.lua_tojsstring(L, -1) : null;
+  lua.lua_pop(L, 1);
+  return r;
+}
+
+const images = new Map();
+function img(src) {
+  let im = images.get(src);
+  if (!im) { im = new Image(); im.src = src; images.set(src, im); }
+  return im;
+}
+
+function simNow() { return new Date(simBase + (performance.now() - realBase) * speed); }
+function setSim(date) { simBase = date.getTime(); realBase = performance.now(); }
+
+function sendTime(d) { call("__time", d.getHours(), d.getMinutes()); }
+
+async function loadFace(name) {
+  faceName = name;
+  for (const b of $("faces").children) b.setAttribute("aria-pressed", String(b.dataset.face === name));
+  const code = await (await fetch(FACES[name] + "main.lua")).text();
+  L = lauxlib.luaL_newstate();
+  lualib.luaL_openlibs(L);
+  try {
+    run(PRELUDE, "=chamber");
+    lua.lua_pushstring(L, to_luastring(FACES[name])); lua.lua_setglobal(L, to_luastring("SCRIPT_PATH"));
+    run(code, "=main.lua");
+  } catch (e) { fail(String(e.message || e)); return; }
+  $("err").hidden = true;
+  const d = simNow();
+  call("__tick", Math.round(performance.now()), Math.floor(d.getTime() / 1000));
+  sendTime(d);
+  lastMinute = minuteKey(d);
+  if (!screenOn) call("__screen", "ON", "AOD");
+}
+
+function minuteKey(d) { return Math.floor(d.getTime() / 60000); }
+
+function draw(d) {
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
+  if (!screenOn) {
+    const im = img("aod/a" + (d.getHours() % 12) + ".png");
+    if (im.complete && im.naturalWidth) g.drawImage(im, 0, 0);
+    return;
+  }
+  const list = call("__dump");
+  if (!list) return;
+  for (const line of list.split("\n")) {
+    const [src, x, y, a, px, py] = line.split("|");
+    const im = img(src);
+    if (!im.complete || !im.naturalWidth) continue;
+    const ang = +a;
+    if (ang) {
+      g.save(); g.translate(+x + +px, +y + +py); g.rotate(ang / 10 * Math.PI / 180);
+      g.drawImage(im, -px, -py); g.restore();
+    } else g.drawImage(im, +x, +y);
+  }
+}
+
+const fmtDate = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+function frame() {
+  const d = simNow();
+  if (L) {
+    call("__tick", Math.round(performance.now()), Math.floor(d.getTime() / 1000));
+    const k = minuteKey(d);
+    if (k !== lastMinute) {
+      lastMinute = k;
+      if (screenOn || !$("late").checked) sendTime(d); else heldTime = true;
+    }
+  }
+  draw(d);
+  $("clock").textContent = String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
+  $("date").textContent = fmtDate.format(d);
+  requestAnimationFrame(frame);
+}
+
+function syncInputs() {
+  const d = simNow(), p = (n) => String(n).padStart(2, "0");
+  $("in-date").value = d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+  $("in-time").value = p(d.getHours()) + ":" + p(d.getMinutes());
+}
+
+$("faces").addEventListener("click", (e) => { const f = e.target.dataset.face; if (f && f !== faceName) loadFace(f); });
+$("steps").addEventListener("click", (e) => {
+  const s = +e.target.dataset.step; if (!s) return;
+  setSim(new Date(simNow().getTime() + s * 60000)); syncInputs();
+});
+$("speeds").addEventListener("click", (e) => {
+  if (e.target.dataset.speed === undefined) return;
+  setSim(simNow()); speed = +e.target.dataset.speed;
+  for (const b of $("speeds").children) b.setAttribute("aria-pressed", String(b === e.target));
+});
+function fromInputs() {
+  const [y, mo, da] = ($("in-date").value || "").split("-").map(Number);
+  const [h, mi] = ($("in-time").value || "").split(":").map(Number);
+  if ([y, mo, da, h, mi].some((v) => !Number.isFinite(v))) return;
+  setSim(new Date(y, mo - 1, da, h, mi, 0));
+}
+$("in-date").addEventListener("change", fromInputs);
+$("in-time").addEventListener("change", fromInputs);
+$("now").addEventListener("click", () => { setSim(new Date()); syncInputs(); });
+$("scr").addEventListener("click", () => {
+  screenOn = !screenOn;
+  $("scr").textContent = screenOn ? "Turn off (AOD)" : "Wake";
+  $("state").textContent = screenOn ? "Screen on" : "AOD";
+  $("state").classList.toggle("off", !screenOn);
+  if (screenOn) {
+    call("__screen", "AOD", "ON");
+    if (heldTime) { heldTime = false; setTimeout(() => sendTime(simNow()), 150); }
+  } else call("__screen", "ON", "AOD");
+});
+canvas.addEventListener("pointerdown", () => { if (screenOn) call("__tap"); });
+
+syncInputs();
+loadFace(faceName);
+requestAnimationFrame(frame);
+</script>

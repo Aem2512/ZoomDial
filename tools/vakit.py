@@ -5,7 +5,7 @@ turktakvim.com "Diğer Vakitler"), one row per day. Nothing is calculated here:
 the face looks up today's row.
 
 On the dial an outer ring carries, for the next hours:
-- a white dot and the name at each time,
+- a dot and the name at each time, each time in its own colour,
 - dotted amber arcs over the two kerahat spans: Güneş -> İşrak, İsfirar -> Akşam.
 src/main.lua places them; this file draws the pictures and the Lua table.
 """
@@ -18,7 +18,19 @@ DATA = ROOT / "data/istanbul_turktakvim.csv"
 
 NAMES = ["İMSAK", "SABAH", "GÜNEŞ", "İŞRAK", "ÖĞLE", "İKİNDİ", "İSFİRAR", "AKŞAM", "YATSI"]
 KERAHAT = [(2, 3), (6, 7)]          # Güneş -> İşrak, İsfirar -> Akşam (0-based)
-KERAHAT_ENDS = {3, 6}               # İşrak and İsfirar are named in amber
+# Each time has its own colour, for its dot and its name: night blues, the sun,
+# day greens, dusk rose and violet. İşrak and İsfirar, the kerahat borders, are amber.
+COLORS = [
+    (122, 134, 255),   # İmsak   periwinkle
+    (92, 190, 255),    # Sabah   sky
+    (255, 214, 72),    # Güneş   sun
+    (255, 176, 32),    # İşrak   amber (end of the morning kerahat)
+    (110, 220, 160),   # Öğle    green
+    (64, 200, 200),    # İkindi  teal
+    (255, 176, 32),    # İsfirar amber (start of the evening kerahat)
+    (255, 100, 120),   # Akşam   rose
+    (180, 124, 255),   # Yatsı   violet
+]
 
 RING_R = 455                        # dots on the ring, just outside the hour lines (440)
 LABEL_R = 477                       # centre line of the names
@@ -97,7 +109,7 @@ def dot(d, color, ss=4):
     return out
 
 def labels(font_path):
-    return [text_image(n, LABEL_SIZE, AMBER if i in KERAHAT_ENDS else WHITE, font_path) for i, n in enumerate(NAMES)]
+    return [text_image(n, LABEL_SIZE, COLORS[i], font_path) for i, n in enumerate(NAMES)]
 
 def assets(app, font_path):
     """Pictures for the ring and the Lua table `require_vakit`."""
@@ -105,8 +117,10 @@ def assets(app, font_path):
     labs = labels(font_path)
     for i, im in enumerate(labs):
         im.save(app / f"v{i}.png")
-    mark, kdot = dot(MARK_D, WHITE), dot(KDOT_D, AMBER)
-    mark.save(app / "vm.png")
+    for i, c in enumerate(COLORS):
+        mark = dot(MARK_D, c)
+        mark.save(app / f"vm{i}.png")
+    kdot = dot(KDOT_D, AMBER)
     kdot.save(app / "vk.png")
     # dots one 12-hour window can need: each span shows at most once in it
     pool = sum(max(math.ceil((t[b] - t[a]) / STEP) for _, t in days) for a, b in KERAHAT)
@@ -148,7 +162,7 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
     a = math.radians(hand_deg)
     cx, cy = W / 2 - camera_r * math.sin(a), H / 2 + camera_r * math.cos(a)
     labs = labels(font_path)
-    mark, kdot = dot(MARK_D, WHITE), dot(KDOT_D, AMBER)
+    kdot = dot(KDOT_D, AMBER)
     ev, dots = events(day, now_min)
 
     def put(im, minute, r, rotate=False):
@@ -165,6 +179,6 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
     for m in dots:
         put(kdot, m, RING_R)
     for i, m in ev:
-        put(mark, m, RING_R)
+        put(dot(MARK_D, COLORS[i]), m, RING_R)
         put(labs[i], m, LABEL_R, rotate=True)
     return frame

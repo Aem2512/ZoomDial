@@ -205,7 +205,7 @@ if V then
     end
     local dots, marks, names = {}, {}, {}
     for i = 1, V.pool do dots[i] = img("vk.png") end
-    for i = 1, #V.labels do marks[i] = img("vm.png") end
+    for i = 1, #V.labels do marks[i] = img("vm" .. (i - 1) .. ".png") end
     for i = 1, #V.labels do
         names[i] = img("v" .. (i - 1) .. ".png")
         names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }

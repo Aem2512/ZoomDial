@@ -10,20 +10,20 @@ huge circle, one hand from edge to edge. No digital clock.
   sweeps from the full hour (what the AOD shows) to the exact time.
 - Triple tap the face to change the hand colour: red, orange, teal, blue,
   purple, mint, grey, hollow. The pick is saved and kept after a restart.
-
-## Zoom Namaz
-`ZoomNamaz.bin` is Zoom Dial plus a prayer ring for Istanbul, as its own face
-(own id and name, own hand colour). Just outside the hour lines, for the
-next hours: a white dot and the name at İmsak, Sabah, Güneş, İşrak, Öğle,
-İkindi, İsfirar, Akşam and Yatsı, and dotted amber arcs over the two kerahat
-spans (Güneş to İşrak, İsfirar to Akşam).
-The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
-`data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
-looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.
 - AOD (native screen, no Lua): the dial resting on the full hour with hollow
   dots, lines and numbers and no hand. Every shape is a small picture shown
   only at its hour, so the raw pictures stay around 2 MB.
 - No timers are made or deleted.
+
+## Zoom Namaz
+`ZoomNamaz.bin` is Zoom Dial plus a prayer ring for Istanbul, as its own face
+(own id and name, own hand colour). Just outside the hour lines, for the
+next hours: a dot and the name of İmsak, Sabah, Güneş, İşrak, Öğle, İkindi,
+İsfirar, Akşam and Yatsı, each in its own colour, and dotted amber arcs over the two kerahat
+spans (Güneş to İşrak, İsfirar to Akşam).
+The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
+`data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
+looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.
 
 ## Build
 `python tools/build.py` draws the pictures and the Lua face, then
@@ -34,6 +34,11 @@ watch faces app.
 Why not EasyFace: it stores AOD pictures compressed, and the Band 11 shows no
 such AOD under a Lua face. The packer (`tools/facebin.py`) is from
 AIR-pixel/miband11-watchface-maker (MIT), whose raw AOD works.
+
+## Face chamber
+`python tools/chamber.py` (after build.py) writes `build/chamber/`: a web page
+that runs both faces' own `main.lua` in the browser (fengari) on a mock of the
+band's LVGL, with a clock you can set and speed up, triple tap, AOD and wake.
 
 ## Change the look
 - Dial geometry, colours and AOD: top of `tools/build.py`
