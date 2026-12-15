@@ -10,6 +10,16 @@ huge circle, one hand from edge to edge. No digital clock.
   sweeps from the full hour (what the AOD shows) to the exact time.
 - Triple tap the face to change the hand colour: red, orange, teal, blue,
   purple, mint, grey, hollow. The pick is saved and kept after a restart.
+
+## Zoom Namaz
+`ZoomNamaz.bin` is Zoom Dial plus a prayer ring for Istanbul, as its own face
+(own id and name, own hand colour). Just outside the hour lines, for the
+next hours: a white dot and the name at İmsak, Sabah, Güneş, İşrak, Öğle,
+İkindi, İsfirar, Akşam and Yatsı, and dotted amber arcs over the two kerahat
+spans (Güneş to İşrak, İsfirar to Akşam).
+The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
+`data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
+looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.
 - AOD (native screen, no Lua): the dial resting on the full hour with hollow
   dots, lines and numbers and no hand. Every shape is a small picture shown
   only at its hour, so the raw pictures stay around 2 MB.

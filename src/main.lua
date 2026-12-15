@@ -38,9 +38,18 @@ for n = 0, 11 do
     lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
 end
 
+-- Zoom Namaz only: the prayer ring (dots, names, kerahat arcs) lies just outside
+-- the dial, so it gets its own, slightly larger canvas that moves with the dial.
+local V = require_vakit
+local ring, RC
+if V then
+    RC = V.box // 2
+    ring = plain(root, { x = 0, y = 0, w = V.box, h = V.box, bg_opa = 0 })
+end
+
 -- Hand colour: red, orange, teal, blue, purple, mint, grey, hollow (tools/build.py).
 -- Triple tap steps to the next one; the pick is saved in a small file.
-local SAVE = { "/data/zoomdial_hand", SCRIPT_PATH .. "hand.cfg" }
+local SAVE = { "/data/" .. (L.save or "zoomdial_hand"), SCRIPT_PATH .. "hand.cfg" }
 local function loadColor()
     for _, path in ipairs(SAVE) do
         local ok, n = pcall(function()
@@ -83,10 +92,10 @@ local shown = 0
 local function apply(value)
     shown = value
     local a = math.rad(value / 100)
-    dial:set {
-        x = round(CFG.W / 2 - C - L.camera * math.sin(a)),
-        y = round(CFG.H / 2 - C + L.camera * math.cos(a)),
-    }
+    local x = round(CFG.W / 2 - C - L.camera * math.sin(a))
+    local y = round(CFG.H / 2 - C + L.camera * math.cos(a))
+    dial:set { x = x, y = y }
+    if ring then ring:set { x = x + C - RC, y = y + C - RC } end
     hand:set { angle = (value // 10) % 3600 }
 end
 
@@ -131,6 +140,7 @@ end
 -- The band sends the four digits one by one (10:19 -> 10:20 can pass 10:29
 -- or 10:10 on the way). Wait until they stop changing, then glide once.
 -- Also an animation, made once and reused, so still no timers.
+local refreshVakit = function() end    -- Zoom Namaz sets it below
 local settle = dial:Anim {
     run = false, start_value = 0, end_value = 1, duration = CFG.SETTLE_MS,
     repeat_count = 1, path = "linear",
@@ -138,6 +148,7 @@ local settle = dial:Anim {
         if v >= 1 and pending then
             pending = false
             if not screenOn then return end
+            refreshVakit()
             if waking then
                 -- The band sends the time a moment after waking when the screen
                 -- was off long: aim the same wake sweep at it, at wake speed
@@ -166,7 +177,7 @@ local function update()
     local first = target == nil
     target = new
     if not screenOn then return end      -- nothing is drawn while the screen is off
-    if first then apply(new); return end
+    if first then apply(new); refreshVakit(); return end
     pending = true
     settle:set { start_value = 0, end_value = 1, duration = CFG.SETTLE_MS, path = "linear", run = true }
 end
@@ -179,6 +190,111 @@ for i, key in ipairs { "timeHourHigh", "timeHourLow", "timeMinuteHigh", "timeMin
         digits[i] = d
         update()
     end)
+end
+
+-- Prayer ring (Zoom Namaz): today's row of the Türkiye Takvimi table (tools/vakit.py),
+-- shown for the next 12 hours (from BEHIND minutes ago), so no time shows twice
+-- on the 12-hour dial. Nothing is calculated, only looked up.
+if V then
+    local HIDDEN = lvgl.FLAG.HIDDEN
+    local BASE = os.time { year = V.base[1], month = V.base[2], day = V.base[3], hour = 12 }
+    local function img(src, hidden)
+        local o = lvgl.Image(ring, { x = 0, y = 0, src = SCRIPT_PATH .. src })
+        o:add_flag(HIDDEN)
+        return o
+    end
+    local dots, marks, names = {}, {}, {}
+    for i = 1, V.pool do dots[i] = img("vk.png") end
+    for i = 1, #V.labels do marks[i] = img("vm.png") end
+    for i = 1, #V.labels do
+        names[i] = img("v" .. (i - 1) .. ".png")
+        names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
+    end
+
+    local function place(o, size, minute, r)
+        local a = math.rad((minute % 720) * 0.5)
+        o:set { x = round(RC + r * math.sin(a) - size[1] / 2), y = round(RC - r * math.cos(a) - size[2] / 2) }
+    end
+    local function show(o, on)
+        if on then o:clear_flag(HIDDEN) else o:add_flag(HIDDEN) end
+    end
+
+    -- the nine times of day k (days from V.base), in minutes from midnight
+    local function times(k)
+        if k < 0 or k >= V.days then return nil end
+        local t, o = {}, k * 36
+        for i = 1, 9 do
+            local s = o + (i - 1) * 4
+            t[i] = tonumber(V.data:sub(s + 1, s + 2)) * 60 + tonumber(V.data:sub(s + 3, s + 4))
+        end
+        return t
+    end
+
+    -- Today's date from the system clock, checked against the hour the face shows
+    -- (in case the clock runs in another time zone).
+    local function today(hour)
+        local now = os.time()
+        local t = os.date("*t", now)
+        local dh = (hour - t.hour) % 24
+        if dh > 12 then dh = dh - 24 end
+        if dh ~= 0 then t = os.date("*t", now + dh * 3600) end
+        local noon = os.time { year = t.year, month = t.month, day = t.day, hour = 12 }
+        return math.floor((noon - BASE) / 86400 + 0.5)
+    end
+
+    local last = nil
+    local function refresh(hour, minute)
+        local now = hour * 60 + minute
+        local day = today(hour)
+        local lo, hi = now - V.behind, now + 720 - V.behind
+        local ev, kd = {}, {}
+        for k = -1, 1 do
+            local t = times(day + k)
+            if t then
+                for i = 1, 9 do
+                    local m = k * 1440 + t[i]
+                    if m >= lo and m < hi then ev[i] = m end
+                end
+                for _, span in ipairs(V.kerahat) do
+                    local m, e = k * 1440 + t[span[1]] + V.step, k * 1440 + t[span[2]]
+                    while m < e - V.step / 2 and #kd < V.pool do
+                        if m >= lo and m < hi then kd[#kd + 1] = m end
+                        m = m + V.step
+                    end
+                end
+            end
+        end
+        -- only touch the objects when what the ring shows changes
+        local key = {}
+        for i = 1, 9 do key[i] = ev[i] and (ev[i] % 720) or "-" end
+        key[10] = table.concat(kd, ",")
+        key = table.concat(key, ",")
+        if key == last then return end
+        last = key
+        for i = 1, 9 do
+            local m = ev[i]
+            show(marks[i], m)
+            show(names[i], m)
+            if m then
+                place(marks[i], V.mark, m, V.ring)
+                place(names[i], V.labels[i], m, V.label_r)
+                -- names run along the ring, never upside down
+                local deg = (m % 720) * 0.5
+                if deg > 90 and deg < 270 then deg = deg - 180 end
+                names[i]:set { angle = round(deg * 10) % 3600 }
+            end
+        end
+        for i = 1, V.pool do
+            show(dots[i], kd[i])
+            if kd[i] then place(dots[i], V.kdot, kd[i], V.ring) end
+        end
+    end
+
+    refreshVakit = function()
+        local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
+        if not (hh and hl and mh and ml) then return end
+        pcall(refresh, hh * 10 + hl, mh * 10 + ml)
+    end
 end
 
 -- Triple tap: three taps, each within TAP_MS of the one before.
@@ -220,6 +336,7 @@ function ScreenStateChangedCB(previous, current, reason)
             waking = true
             wakeHour = fullHour()
             apply(wakeHour)
+            refreshVakit()
             glide(target, CFG.WAKE_MS)
         end
     end

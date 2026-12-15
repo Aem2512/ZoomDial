@@ -25,12 +25,12 @@ from facebin import TAG_ANCHOR, TAG_ARRAY, TAG_BITMAP, TAG_WIDGET
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
 
-def lua_files():
-    app = ROOT / "build/face/app/lua"
+def lua_files(build="face"):
+    app = ROOT / "build" / build / "app/lua"
     return [("lua/" + p.name, p.read_bytes()) for p in sorted(app.iterdir(), key=lambda p: p.name) if p.is_file()]
 
-def preview():
-    im = Image.open(ROOT / "build/face/preview.png").convert("RGBA").resize((212, 520))
+def preview(build="face"):
+    im = Image.open(ROOT / "build" / build / "preview.png").convert("RGBA").resize((212, 520))
     return facebin.rgba_to_bgra(im.tobytes())
 
 def records(widgets):
@@ -158,17 +158,20 @@ def zoomdial_aod():
                             "ims": ims, "thresholds": thresholds})
     return widgets
 
-def pack(name, face_id, widgets):
-    files = lua_files()
+def pack(name, face_id, widgets, build="face", title="Zoom Dial"):
+    files = lua_files(build)
     main = [n for n, _ in files].index("lua/main.lua")
-    data = facebin.pack_face(files, preview(), title="Zoom Dial", face_id=face_id,
+    data = facebin.pack_face(files, preview(build), title=title, face_id=face_id,
                              recs=records(widgets), has_aod=True, sentinel_idx=main)
     DIST.mkdir(exist_ok=True)
     (DIST / name).write_bytes(data)
     print(f"::notice::{name}: {len(data)} bytes")
 
 def main():
-    pack("ZoomDial.bin", "1676121220", zoomdial_aod())
+    aod = zoomdial_aod()
+    pack("ZoomDial.bin", "1676121220", aod)
+    # its own id and name, so the band keeps it apart from Zoom Dial
+    pack("ZoomNamaz.bin", "1676121230", aod, build="namaz", title="Zoom Namaz")
 
 if __name__ == "__main__":
     main()

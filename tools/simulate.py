@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Run the real Lua script against a mock LVGL and render frames."""
-import subprocess, sys
+import os, subprocess, sys
 from pathlib import Path
 from PIL import Image
 from lupa.lua54 import LuaRuntime
 
 ROOT = Path(__file__).resolve().parents[1]
-APP = ROOT / "build/face/app/lua"
+APP = ROOT / "build" / os.environ.get("ZD_BUILD", "face") / "app/lua"
 lua = LuaRuntime(unpack_returned_tuples=True)
 MOCK = r'''
 objects, subs, timers, anims = {}, {}, {}, {}
