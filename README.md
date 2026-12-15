@@ -16,11 +16,14 @@ huge circle, one hand from edge to edge. No digital clock.
 - No timers are made or deleted.
 
 ## Zoom Namaz
-`ZoomNamaz.bin` is Zoom Dial plus a prayer ring for Istanbul, as its own face
-(own id and name, own hand colour). Just outside the hour lines, for the
-next hours: a dot and the name of İmsak, Sabah, Güneş, İşrak, Öğle, İkindi,
-İsfirar, Akşam and Yatsı, each in its own colour, and dotted amber arcs over the two kerahat
-spans (Güneş to İşrak, İsfirar to Akşam).
+`ZoomNamaz.bin` is Zoom Dial plus prayer times for Istanbul, as its own face
+(own id and name, red hand by default, own hand colour). For the next hours,
+the names of İmsak, Sabah, Güneş, İşrak, Zeval, Öğle, İkindi, İsfirar, Akşam,
+İştibak and Yatsı sit just outside the dial at their exact times, each in its
+own colour, and the dial's 10-minute dots take the colour of the span they fall
+in: red over every kerahat (Güneş to İşrak, Zeval to Öğle, İsfirar to Akşam,
+İştibak to Yatsı, starting on the dot before), the earlier time's colour
+otherwise (starting on the dot after), white in kuşluk and at night.
 The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
 `data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
 looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.

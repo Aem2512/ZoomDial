@@ -4,10 +4,14 @@ data/istanbul_turktakvim.csv is the takvim's own table (downloaded from
 turktakvim.com "Diğer Vakitler"), one row per day. Nothing is calculated here:
 the face looks up today's row.
 
-On the dial an outer ring carries, for the next hours:
-- a white dot and the coloured name at each time,
-- lines from one time to the next in the earlier time's colour; every kerahat
-  span is red: Güneş -> İşrak, Zeval -> Öğle, İsfirar -> Akşam, İştibak -> Yatsı.
+On the dial, for the next hours:
+- the name of each time, in its colour, just outside the dial at the exact time;
+- the dial's own 10-minute dots, coloured by the span they fall in: the earlier
+  time's colour, and red in every kerahat span (Güneş -> İşrak, Zeval -> Öğle,
+  İsfirar -> Akşam, İştibak -> Yatsı). Dots in kuşluk and at night stay white.
+  A kerahat starts on the dot at or before its time (early), a prayer span on
+  the dot at or after its time (late): İsfirar 16:59 turns 16:50 red, Akşam
+  17:44 starts at 17:50.
 src/main.lua places them; this file draws the pictures and the Lua table.
 """
 import csv, datetime, math
@@ -33,21 +37,20 @@ COLORS = [
     RED,               # İştibak  start of the akşam kerahat
     (94, 107, 255),    # Yatsı    bright lacivert
 ]
-# Lines between times (0-based): the earlier time's colour, red over every kerahat.
-# No line İşrak -> Zeval (kuşluk) or Yatsı -> İmsak (night).
-SPANS = [(0, 1, COLORS[0]), (1, 2, COLORS[1]), (2, 3, RED), (4, 5, RED), (5, 6, COLORS[5]),
-         (6, 7, COLORS[6]), (7, 8, RED), (8, 9, COLORS[8]), (9, 10, RED)]
-LINE_COLORS = list(dict.fromkeys(c for _, _, c in SPANS))
+# Spans (0-based from, to, colour, kerahat). Nothing for İşrak -> Zeval (kuşluk)
+# or Yatsı -> İmsak (night): those dots stay white.
+SPANS = [(0, 1, COLORS[0], False), (1, 2, COLORS[1], False), (2, 3, RED, True), (4, 5, RED, True),
+         (5, 6, COLORS[5], False), (6, 7, COLORS[6], False), (7, 8, RED, True),
+         (8, 9, COLORS[8], False), (9, 10, RED, True)]
+DOT_COLORS = list(dict.fromkeys(c for _, _, c, _ in SPANS))
 
-RING_R = 455                        # dots and lines, just outside the hour lines (440)
+DOT_R = 417                         # the dial's dots (tools/build.py: MARK_OUT - HOUR_LINE[0] / 2)
+DOT_D = 10                          # their size (tools/build.py: DOT)
 LABEL_R = 477                       # centre line of the names
-LABEL_SIZE = 15
-MARK_D = 7                          # white dot at each time
-LINE_W = 3
-PIECE = 10                          # a line is straight pieces of 10 minutes (bend under 0.5 px)
-BEHIND = 120                        # a passed time leaves the ring 2 h later (long off screen)
-WHITE = (255, 255, 255)
-BOX = 2 * (LABEL_R + 48)            # the ring canvas, a bit wider than the dial
+LABEL_SIZES = (19, 18, 17, 16, 15)  # the largest that never collides is used
+LABEL_GAP = 9                      # px kept free between two names
+BEHIND = 120                        # a passed time leaves the dial 2 h later (long off screen)
+BOX = 2 * (LABEL_R + 52)            # the names' canvas, a bit wider than the dial
 
 
 def rows():
@@ -56,9 +59,9 @@ def rows():
     return [(datetime.date.fromisoformat(d[0]), [int(t[:2]) * 60 + int(t[3:]) for t in d[1:]]) for d in r]
 
 
-# The dial font has no İ, Ş, Ğ: build them from I, S, G plus the dot of i,
+# The dial font has no İ, Ş, Ğ: build them from I, S, G plus one dot of Ö,
 # the cedilla of Ç and the breve of Ă, so the names keep the dial's look.
-COMPOSE = {"İ": ("I", "Ö", "O"), "Ş": ("S", "Ç", "C"), "Ğ": ("G", "Ă", "A")}   # İ: one dot of Ö
+COMPOSE = {"İ": ("I", "Ö", "O"), "Ş": ("S", "Ç", "C"), "Ğ": ("G", "Ă", "A")}
 
 def _glyph(f, ch, h, base):
     im = Image.new("L", (int(f.getlength(ch)) + h, h), 0)
@@ -106,62 +109,78 @@ def text_image(text, size, color, font_path, ss=4):
     im.putalpha(mask)
     return im
 
-def dot(d, color, ss=4):
-    im = Image.new("L", ((d + 2) * ss, (d + 2) * ss), 0)
-    ImageDraw.Draw(im).ellipse([ss, ss, (d + 1) * ss - 1, (d + 1) * ss - 1], fill=255)
-    im = im.resize((d + 2, d + 2), Image.LANCZOS)
-    out = Image.new("RGBA", im.size, color + (0,))
-    out.putalpha(im)
-    return out
+def cover_dot(color, ss=4):
+    """A coloured dial dot: a black rim one pixel wider hides the white dot's soft edge."""
+    size = DOT_D + 4
+    rim = Image.new("L", (size * ss, size * ss), 0)
+    ImageDraw.Draw(rim).ellipse([ss, ss, (size - 1) * ss - 1, (size - 1) * ss - 1], fill=255)
+    disk = Image.new("L", (size * ss, size * ss), 0)
+    ImageDraw.Draw(disk).ellipse([2 * ss, 2 * ss, (size - 2) * ss - 1, (size - 2) * ss - 1], fill=255)
+    rim, disk = rim.resize((size, size), Image.LANCZOS), disk.resize((size, size), Image.LANCZOS)
+    im = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    im.paste(Image.new("RGBA", im.size, (0, 0, 0, 255)), (0, 0), rim)
+    im.paste(Image.new("RGBA", im.size, color + (255,)), (0, 0), disk)
+    return im
 
-def labels(font_path):
-    return [text_image(n, LABEL_SIZE, COLORS[i], font_path) for i, n in enumerate(NAMES)]
+def labels(font_path, size):
+    return [text_image(n, size, COLORS[i], font_path) for i, n in enumerate(NAMES)]
 
-def piece(color, ss=4):
-    """One straight 10-minute piece of line, round ends, lying flat (Lua turns it)."""
-    chord = 2 * RING_R * math.sin(math.radians(PIECE * 0.5 / 2))
-    w, h = math.ceil(chord + LINE_W) + 2, LINE_W + 2
-    im = Image.new("L", (w * ss, h * ss), 0)
-    x0 = (w - chord - LINE_W) / 2
-    ImageDraw.Draw(im).rounded_rectangle([x0 * ss, ss, (x0 + chord + LINE_W) * ss - 1, (1 + LINE_W) * ss - 1],
-                                         radius=LINE_W * ss / 2, fill=255)
-    im = im.resize((w, h), Image.LANCZOS)
-    out = Image.new("RGBA", im.size, color + (0,))
-    out.putalpha(im)
-    return out
+def collides(labs, days):
+    """Do two names ever touch? Neighbours along the ring, every day (names lie along it)."""
+    for i in range(len(days) - 1):
+        t = days[i][1] + [m + 1440 for m in days[i + 1][1][:1]]
+        for a in range(len(t) - 1):
+            gap = math.radians((t[a + 1] - t[a]) * 0.5) * LABEL_R
+            j = (a + 1) % len(NAMES)
+            if gap < (labs[a].width + labs[j].width) / 2 + LABEL_GAP:
+                return True
+    return False
+
+def label_size(font_path, days):
+    for size in LABEL_SIZES:
+        if not collides(labels(font_path, size), days):
+            return size
+    raise SystemExit("prayer names collide even at the smallest size")
 
 def assets(app, font_path):
-    """Pictures for the ring and the Lua table `require_vakit`."""
+    """Pictures for the dial and the Lua table `require_vakit`."""
     days = rows()
-    labs = labels(font_path)
+    size = label_size(font_path, days)
+    print(f"prayer names: {size} px")
+    labs = labels(font_path, size)
     for i, im in enumerate(labs):
         im.save(app / f"v{i}.png")
-    mark = dot(MARK_D, WHITE)
-    mark.save(app / "vm.png")
-    for i, c in enumerate(LINE_COLORS):
-        pc = piece(c)
-        pc.save(app / f"vl{i}.png")
-    # line pieces one 12-hour window can need, at most
-    table = {d: t for d, t in days}
-    pool = 0
-    for d, _ in days:
-        for now in range(0, 1440, 20):
-            pool = max(pool, len(events(d, now, table)[1]))
-    n = len(NAMES)
+    for i, c in enumerate(DOT_COLORS):
+        dot = cover_dot(c)
+        dot.save(app / f"vd{i}.png")
     data = "".join("%02d%02d" % divmod(m, 60) for _, t in days for m in t)
     first = days[0][0]
-    return ("local require_vakit = {base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, mark={%d,%d}, "
-            "piece={%d,%d}, piece_min=%d, ring=%d, label_r=%d, box=%d, behind=%d, pool=%d, spans={%s}}\n"
-            % (first.year, first.month, first.day, len(days), n, data,
-               ",".join("{%d,%d}" % im.size for im in labs), *mark.size, *pc.size, PIECE,
-               RING_R, LABEL_R, BOX, BEHIND, pool,
-               ",".join("{%d,%d,%d}" % (a + 1, b + 1, LINE_COLORS.index(c)) for a, b, c in SPANS)))
+    return ("local require_vakit = {base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, dot={%d,%d}, "
+            "dot_r=%d, label_r=%d, box=%d, behind=%d, spans={%s}}\n"
+            % (first.year, first.month, first.day, len(days), len(NAMES), data,
+               ",".join("{%d,%d}" % im.size for im in labs), *dot.size,
+               DOT_R, LABEL_R, BOX, BEHIND,
+               ",".join("{%d,%d,%d,%d}" % (a + 1, b + 1, DOT_COLORS.index(c), k) for a, b, c, k in SPANS)))
+
+def dot_minutes():
+    """The 60 dial dots as minutes of the 12-hour turn: :10 to :50 of every hour."""
+    return [h * 60 + m for h in range(12) for m in (10, 20, 30, 40, 50)]
+
+def color_at(t, spans):
+    """Colour index of the dial dot at minute t, or None (white). Kerahat wins."""
+    hit = None
+    for s, e, c, kerahat in spans:
+        if kerahat and s - s % 10 <= t < e:
+            return c
+        if not kerahat and s + (-s) % 10 <= t < e and hit is None:
+            hit = c
+    return hit
 
 def events(day, now_min, table=None):
-    """What the ring shows at now_min (minutes from today's midnight): same rules as src/main.lua.
-    Returns [(name index, minute)], [(piece start minute, line colour index)]."""
+    """What the face shows at now_min (minutes from today's midnight): same rules as src/main.lua.
+    Returns [(name index, minute)], {dot minute of the turn: colour index}."""
     table = table or {d: t for d, t in rows()}
-    ev, pieces = {}, []
+    ev, spans = {}, []
     lo, hi = now_min - BEHIND, now_min + 720 - BEHIND
     for k in (-1, 0, 1):
         t = table.get(day + datetime.timedelta(days=k))
@@ -171,27 +190,23 @@ def events(day, now_min, table=None):
             m += k * 1440
             if lo <= m < hi:
                 ev[i] = m
-        for a, b, c in SPANS:
-            s, e = max(k * 1440 + t[a], lo), min(k * 1440 + t[b], hi)
-            if e - s <= 0:
-                continue
-            m = s
-            while True:
-                start = min(m, e - PIECE)
-                pieces.append((start, LINE_COLORS.index(c)))
-                if start >= e - PIECE:
-                    break
-                m += PIECE
-    return sorted(ev.items()), pieces
+        spans += [(k * 1440 + t[a], k * 1440 + t[b], DOT_COLORS.index(c), kerahat) for a, b, c, kerahat in SPANS]
+    dots = {}
+    for m12 in dot_minutes():
+        t = lo + (m12 - lo) % 720
+        c = color_at(t, spans)
+        if c is not None:
+            dots[m12] = c
+    return sorted(ev.items()), dots
 
 def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
-    """Draw the ring onto a screen frame (for the preview), as the Lua face places it."""
+    """Draw the prayer layer onto a screen frame (for the preview), as the Lua face places it."""
     W, H = frame.size
     a = math.radians(hand_deg)
     cx, cy = W / 2 - camera_r * math.sin(a), H / 2 + camera_r * math.cos(a)
-    labs = labels(font_path)
-    pcs = [piece(c) for c in LINE_COLORS]
-    ev, pieces = events(day, now_min)
+    labs = labels(font_path, label_size(font_path, rows()))
+    covers = [cover_dot(c) for c in DOT_COLORS]
+    ev, dots = events(day, now_min)
 
     def put(im, minute, r, turn=None):
         deg = (minute % 720) * 0.5
@@ -203,9 +218,8 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
         layer.paste(im, (round(x - im.width / 2), round(y - im.height / 2)))
         frame.alpha_composite(layer)
 
-    for start, c in pieces:
-        put(pcs[c], start + PIECE / 2, RING_R, turn=lambda d: d)
+    for m12, c in dots.items():
+        put(covers[c], m12, DOT_R)
     for i, m in ev:
-        put(dot(MARK_D, WHITE), m, RING_R)
         put(labs[i], m, LABEL_R, turn=lambda d: d - 180 if 90 < d < 270 else d)
     return frame
