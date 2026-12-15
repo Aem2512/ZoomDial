@@ -5,8 +5,9 @@ turktakvim.com "Diğer Vakitler"), one row per day. Nothing is calculated here:
 the face looks up today's row.
 
 On the dial an outer ring carries, for the next hours:
-- a dot and the name at each time, each time in its own colour,
-- dotted amber arcs over the two kerahat spans: Güneş -> İşrak, İsfirar -> Akşam.
+- a white dot and the coloured name at each time,
+- lines from one time to the next in the earlier time's colour; every kerahat
+  span is red: Güneş -> İşrak, Zeval -> Öğle, İsfirar -> Akşam, İştibak -> Yatsı.
 src/main.lua places them; this file draws the pictures and the Lua table.
 """
 import csv, datetime, math
@@ -16,31 +17,36 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 DATA = ROOT / "data/istanbul_turktakvim.csv"
 
-NAMES = ["İMSAK", "SABAH", "GÜNEŞ", "İŞRAK", "ÖĞLE", "İKİNDİ", "İSFİRAR", "AKŞAM", "YATSI"]
-KERAHAT = [(2, 3), (6, 7)]          # Güneş -> İşrak, İsfirar -> Akşam (0-based)
-# Each time has its own colour, for its dot and its name: night blues, the sun,
-# day greens, dusk rose and violet. İşrak and İsfirar, the kerahat borders, are amber.
+NAMES = ["İMSAK", "SABAH", "GÜNEŞ", "İŞRAK", "ZEVAL", "ÖĞLE", "İKİNDİ", "İSFİRAR", "AKŞAM", "İŞTİBAK", "YATSI"]
+RED = (255, 69, 58)                 # kerahat, and nothing else (iOS red)
+# Each time has its own colour for its name; red only for the kerahat times.
 COLORS = [
-    (122, 134, 255),   # İmsak   periwinkle
-    (92, 190, 255),    # Sabah   sky
-    (255, 214, 72),    # Güneş   sun
-    (255, 176, 32),    # İşrak   amber (end of the morning kerahat)
-    (110, 220, 160),   # Öğle    green
-    (64, 200, 200),    # İkindi  teal
-    (255, 176, 32),    # İsfirar amber (start of the evening kerahat)
-    (255, 100, 120),   # Akşam   rose
-    (180, 124, 255),   # Yatsı   violet
+    (167, 139, 250),   # İmsak    pre-dawn lavender
+    (92, 190, 255),    # Sabah    cool sky
+    (255, 159, 10),    # Güneş    sunrise orange (iOS orange)
+    RED,               # İşrak    end of the sunrise kerahat
+    RED,               # Zeval    start of the zeval kerahat (takvim: Kerâhet)
+    (255, 214, 10),    # Öğle     iOS yellow
+    (255, 203, 128),   # İkindi   soft afternoon apricot
+    RED,               # İsfirar  start of the ikindi kerahat
+    (10, 132, 255),    # Akşam    evening blue (iOS blue)
+    RED,               # İştibak  start of the akşam kerahat
+    (94, 107, 255),    # Yatsı    bright lacivert
 ]
+# Lines between times (0-based): the earlier time's colour, red over every kerahat.
+# No line İşrak -> Zeval (kuşluk) or Yatsı -> İmsak (night).
+SPANS = [(0, 1, COLORS[0]), (1, 2, COLORS[1]), (2, 3, RED), (4, 5, RED), (5, 6, COLORS[5]),
+         (6, 7, COLORS[6]), (7, 8, RED), (8, 9, COLORS[8]), (9, 10, RED)]
+LINE_COLORS = list(dict.fromkeys(c for _, _, c in SPANS))
 
-RING_R = 455                        # dots on the ring, just outside the hour lines (440)
+RING_R = 455                        # dots and lines, just outside the hour lines (440)
 LABEL_R = 477                       # centre line of the names
 LABEL_SIZE = 15
 MARK_D = 7                          # white dot at each time
-KDOT_D = 4                          # amber dots of a kerahat span
-STEP = 3                            # minutes between amber dots
+LINE_W = 3
+PIECE = 10                          # a line is straight pieces of 10 minutes (bend under 0.5 px)
 BEHIND = 120                        # a passed time leaves the ring 2 h later (long off screen)
 WHITE = (255, 255, 255)
-AMBER = (255, 176, 32)
 BOX = 2 * (LABEL_R + 48)            # the ring canvas, a bit wider than the dial
 
 
@@ -111,33 +117,51 @@ def dot(d, color, ss=4):
 def labels(font_path):
     return [text_image(n, LABEL_SIZE, COLORS[i], font_path) for i, n in enumerate(NAMES)]
 
+def piece(color, ss=4):
+    """One straight 10-minute piece of line, round ends, lying flat (Lua turns it)."""
+    chord = 2 * RING_R * math.sin(math.radians(PIECE * 0.5 / 2))
+    w, h = math.ceil(chord + LINE_W) + 2, LINE_W + 2
+    im = Image.new("L", (w * ss, h * ss), 0)
+    x0 = (w - chord - LINE_W) / 2
+    ImageDraw.Draw(im).rounded_rectangle([x0 * ss, ss, (x0 + chord + LINE_W) * ss - 1, (1 + LINE_W) * ss - 1],
+                                         radius=LINE_W * ss / 2, fill=255)
+    im = im.resize((w, h), Image.LANCZOS)
+    out = Image.new("RGBA", im.size, color + (0,))
+    out.putalpha(im)
+    return out
+
 def assets(app, font_path):
     """Pictures for the ring and the Lua table `require_vakit`."""
     days = rows()
     labs = labels(font_path)
     for i, im in enumerate(labs):
         im.save(app / f"v{i}.png")
-    for i, c in enumerate(COLORS):
-        mark = dot(MARK_D, c)
-        mark.save(app / f"vm{i}.png")
-    kdot = dot(KDOT_D, AMBER)
-    kdot.save(app / "vk.png")
-    # dots one 12-hour window can need: each span shows at most once in it
-    pool = sum(max(math.ceil((t[b] - t[a]) / STEP) for _, t in days) for a, b in KERAHAT)
+    mark = dot(MARK_D, WHITE)
+    mark.save(app / "vm.png")
+    for i, c in enumerate(LINE_COLORS):
+        pc = piece(c)
+        pc.save(app / f"vl{i}.png")
+    # line pieces one 12-hour window can need, at most
+    table = {d: t for d, t in days}
+    pool = 0
+    for d, _ in days:
+        for now in range(0, 1440, 20):
+            pool = max(pool, len(events(d, now, table)[1]))
+    n = len(NAMES)
     data = "".join("%02d%02d" % divmod(m, 60) for _, t in days for m in t)
     first = days[0][0]
-    return ("local require_vakit = {base={%d,%d,%d}, days=%d, data=\"%s\", labels={%s}, mark={%d,%d}, kdot={%d,%d}, "
-            "ring=%d, label_r=%d, box=%d, step=%d, behind=%d, pool=%d, kerahat={%s}}\n"
-            % (first.year, first.month, first.day, len(days), data,
-               ",".join("{%d,%d}" % im.size for im in labs), *mark.size, *kdot.size,
-               RING_R, LABEL_R, BOX, STEP, BEHIND, pool,
-               ",".join("{%d,%d}" % (a + 1, b + 1) for a, b in KERAHAT)))
+    return ("local require_vakit = {base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, mark={%d,%d}, "
+            "piece={%d,%d}, piece_min=%d, ring=%d, label_r=%d, box=%d, behind=%d, pool=%d, spans={%s}}\n"
+            % (first.year, first.month, first.day, len(days), n, data,
+               ",".join("{%d,%d}" % im.size for im in labs), *mark.size, *pc.size, PIECE,
+               RING_R, LABEL_R, BOX, BEHIND, pool,
+               ",".join("{%d,%d,%d}" % (a + 1, b + 1, LINE_COLORS.index(c)) for a, b, c in SPANS)))
 
-def events(day, now_min):
+def events(day, now_min, table=None):
     """What the ring shows at now_min (minutes from today's midnight): same rules as src/main.lua.
-    Returns [(name index, minute)], [kerahat dot minutes]."""
-    table = {d: t for d, t in rows()}
-    ev, dots = {}, []
+    Returns [(name index, minute)], [(piece start minute, line colour index)]."""
+    table = table or {d: t for d, t in rows()}
+    ev, pieces = {}, []
     lo, hi = now_min - BEHIND, now_min + 720 - BEHIND
     for k in (-1, 0, 1):
         t = table.get(day + datetime.timedelta(days=k))
@@ -147,14 +171,18 @@ def events(day, now_min):
             m += k * 1440
             if lo <= m < hi:
                 ev[i] = m
-        for a, b in KERAHAT:
-            s, e = k * 1440 + t[a], k * 1440 + t[b]
-            m = s + STEP
-            while m < e - STEP / 2:
-                if lo <= m < hi:
-                    dots.append(m)
-                m += STEP
-    return sorted(ev.items()), dots
+        for a, b, c in SPANS:
+            s, e = max(k * 1440 + t[a], lo), min(k * 1440 + t[b], hi)
+            if e - s <= 0:
+                continue
+            m = s
+            while True:
+                start = min(m, e - PIECE)
+                pieces.append((start, LINE_COLORS.index(c)))
+                if start >= e - PIECE:
+                    break
+                m += PIECE
+    return sorted(ev.items()), pieces
 
 def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
     """Draw the ring onto a screen frame (for the preview), as the Lua face places it."""
@@ -162,23 +190,22 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path):
     a = math.radians(hand_deg)
     cx, cy = W / 2 - camera_r * math.sin(a), H / 2 + camera_r * math.cos(a)
     labs = labels(font_path)
-    kdot = dot(KDOT_D, AMBER)
-    ev, dots = events(day, now_min)
+    pcs = [piece(c) for c in LINE_COLORS]
+    ev, pieces = events(day, now_min)
 
-    def put(im, minute, r, rotate=False):
+    def put(im, minute, r, turn=None):
         deg = (minute % 720) * 0.5
-        if rotate:
-            rot = deg - 180 if 90 < deg < 270 else deg
-            im = im.rotate(-rot, resample=Image.BICUBIC, expand=True)
+        if turn is not None:
+            im = im.rotate(-turn(deg), resample=Image.BICUBIC, expand=True)
         t = math.radians(deg)
         x, y = cx + r * math.sin(t), cy - r * math.cos(t)
         layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
         layer.paste(im, (round(x - im.width / 2), round(y - im.height / 2)))
         frame.alpha_composite(layer)
 
-    for m in dots:
-        put(kdot, m, RING_R)
+    for start, c in pieces:
+        put(pcs[c], start + PIECE / 2, RING_R, turn=lambda d: d)
     for i, m in ev:
-        put(dot(MARK_D, COLORS[i]), m, RING_R)
-        put(labs[i], m, LABEL_R, rotate=True)
+        put(dot(MARK_D, WHITE), m, RING_R)
+        put(labs[i], m, LABEL_R, turn=lambda d: d - 180 if 90 < d < 270 else d)
     return frame

@@ -226,6 +226,7 @@ def project(out, aod=None, namaz=False):
     table += 'require_layout.save = "%s"\n' % ("zoomnamaz_hand" if namaz else "zoomdial_hand")
     if namaz:
         import vakit
+        table += "require_layout.hand_default = 0\n"     # Zoom Namaz starts with the red hand
         table += vakit.assets(app, ROOT / "tools/font.woff")
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
     if namaz:

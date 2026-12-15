@@ -203,10 +203,16 @@ if V then
         o:add_flag(HIDDEN)
         return o
     end
-    local dots, marks, names = {}, {}, {}
-    for i = 1, V.pool do dots[i] = img("vk.png") end
-    for i = 1, #V.labels do marks[i] = img("vm" .. (i - 1) .. ".png") end
-    for i = 1, #V.labels do
+    -- lines under the dots, dots under the names
+    local pieces, marks, names = {}, {}, {}
+    local PW, PH = V.piece[1], V.piece[2]
+    for i = 1, V.pool do
+        pieces[i] = img("vl0.png")
+        pieces[i]:set { pivot = { x = PW // 2, y = PH // 2 } }
+        pieces[i].color = 0
+    end
+    for i = 1, V.n do marks[i] = img("vm.png") end
+    for i = 1, V.n do
         names[i] = img("v" .. (i - 1) .. ".png")
         names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
     end
@@ -219,11 +225,11 @@ if V then
         if on then o:clear_flag(HIDDEN) else o:add_flag(HIDDEN) end
     end
 
-    -- the nine times of day k (days from V.base), in minutes from midnight
+    -- the times of day k (days from V.base), in minutes from midnight
     local function times(k)
         if k < 0 or k >= V.days then return nil end
-        local t, o = {}, k * 36
-        for i = 1, 9 do
+        local t, o = {}, k * V.n * 4
+        for i = 1, V.n do
             local s = o + (i - 1) * 4
             t[i] = tonumber(V.data:sub(s + 1, s + 2)) * 60 + tonumber(V.data:sub(s + 3, s + 4))
         end
@@ -247,31 +253,52 @@ if V then
         local now = hour * 60 + minute
         local day = today(hour)
         local lo, hi = now - V.behind, now + 720 - V.behind
-        local ev, kd = {}, {}
+        local ev, ps, pc = {}, {}, {}
+        local P = V.piece_min
         for k = -1, 1 do
             local t = times(day + k)
             if t then
-                for i = 1, 9 do
+                for i = 1, V.n do
                     local m = k * 1440 + t[i]
                     if m >= lo and m < hi then ev[i] = m end
                 end
-                for _, span in ipairs(V.kerahat) do
-                    local m, e = k * 1440 + t[span[1]] + V.step, k * 1440 + t[span[2]]
-                    while m < e - V.step / 2 and #kd < V.pool do
-                        if m >= lo and m < hi then kd[#kd + 1] = m end
-                        m = m + V.step
+                -- each line is 10-minute pieces from its start; the last one ends on the next time
+                for _, span in ipairs(V.spans) do
+                    local s = math.max(k * 1440 + t[span[1]], lo)
+                    local e = math.min(k * 1440 + t[span[2]], hi)
+                    local m = s
+                    while e > s and #ps < V.pool do
+                        local start = math.min(m, e - P)
+                        local j = #ps + 1
+                        ps[j], pc[j] = start, span[3]
+                        if start >= e - P then break end
+                        m = m + P
                     end
                 end
             end
         end
         -- only touch the objects when what the ring shows changes
         local key = {}
-        for i = 1, 9 do key[i] = ev[i] and (ev[i] % 720) or "-" end
-        key[10] = table.concat(kd, ",")
+        for i = 1, V.n do key[i] = ev[i] and (ev[i] % 720) or "-" end
+        key[#key + 1] = table.concat(ps, ",")
         key = table.concat(key, ",")
         if key == last then return end
         last = key
-        for i = 1, 9 do
+        for i = 1, V.pool do
+            local o, m = pieces[i], ps[i]
+            show(o, m)
+            if m then
+                if o.color ~= pc[i] then
+                    o.color = pc[i]
+                    o:set { src = SCRIPT_PATH .. "vl" .. pc[i] .. ".png" }
+                    o:set { pivot = { x = PW // 2, y = PH // 2 } }
+                end
+                local mid = m + P / 2
+                place(o, V.piece, mid, V.ring)
+                o:set { angle = round(((mid % 720) * 0.5) * 10) % 3600 }
+            end
+        end
+        for i = 1, V.n do
             local m = ev[i]
             show(marks[i], m)
             show(names[i], m)
@@ -283,10 +310,6 @@ if V then
                 if deg > 90 and deg < 270 then deg = deg - 180 end
                 names[i]:set { angle = round(deg * 10) % 3600 }
             end
-        end
-        for i = 1, V.pool do
-            show(dots[i], kd[i])
-            if kd[i] then place(dots[i], V.kdot, kd[i], V.ring) end
         end
     end
 
