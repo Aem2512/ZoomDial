@@ -79,7 +79,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 <main class="wrap">
   <section class="stage">
     <div class="band"><canvas id="screen" width="212" height="520" aria-label="Band screen"></canvas></div>
-    <p class="hint">Tap the screen three times quickly to change the hand colour.</p>
+    <p class="hint" id="hint">Tap the screen three times quickly to change the hand colour.</p>
   </section>
 
   <section class="panel">
@@ -94,6 +94,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         <button id="f-dial" data-face="dial" aria-pressed="false">Zoom Dial</button>
         <button id="f-vakit" data-face="vakit" aria-pressed="true">Zoom Vakit · v1</button>
         <button id="f-namaz" data-face="namaz" aria-pressed="false">Zoom Namaz · v2</button>
+        <button id="f-vakittest" data-face="vakittest" aria-pressed="false">Test · tap clock</button>
       </div>
     </div>
 
@@ -243,7 +244,7 @@ function __dump()
 end
 `;
 
-const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/" };
+const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/", vakittest: "faces/vakittest/" };
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen"), g = canvas.getContext("2d");
 const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -296,6 +297,9 @@ async function loadFace(name) {
   faceName = name;
   try { localStorage.setItem("chamber.face", name); } catch (e) {}
   for (const b of $("faces").children) b.setAttribute("aria-pressed", String(b.dataset.face === name));
+  $("hint").textContent = name === "vakittest"
+    ? "Tap once: 1 hour on. Tap twice: 1 hour back. Three times: hand colour."
+    : "Tap the screen three times quickly to change the hand colour.";
   const code = await (await fetch(FACES[name] + "main.lua")).text();
   L = lauxlib.luaL_newstate();
   lualib.luaL_openlibs(L);
