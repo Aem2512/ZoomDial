@@ -167,13 +167,15 @@ local settle = dial:Anim {
 local digits = {}
 local LIMIT = { 2, 9, 5, 9 }
 
--- Test builds (L.test): one tap moves the face's own clock an hour on, two taps an
--- hour back (not synced to the band's clock). shift stays within -12..11 hours.
+-- Test builds (L.test): the face's own clock, not synced to the band's: one tap
+-- moves it an hour on, two taps 10 minutes on, three taps an hour back.
+-- shift is in minutes, within -12..+12 hours.
 local shift = 0
 local function nowHM()
     local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
     if not (hh and hl and mh and ml) then return nil end
-    return (hh * 10 + hl + shift) % 24, mh * 10 + ml
+    local t = ((hh * 10 + hl) * 60 + mh * 10 + ml + shift) % 1440
+    return t // 60, t % 60
 end
 
 -- The AOD rests on the full hour.
@@ -209,7 +211,7 @@ end
 --   style "dial" (Zoom Namaz): the dial's own 10-minute dots take the colour of their span;
 --   style "ring" (Zoom Vakit): an outer ring, a white dot at each time and small
 --   coloured dots between times.
-if V then
+if V and V.style ~= "ring2" then
     local HIDDEN = lvgl.FLAG.HIDDEN
     local RING = V.style == "ring"
     local BASE = os.time { year = V.base[1], month = V.base[2], day = V.base[3], hour = 12 }
@@ -396,11 +398,183 @@ if V then
     end
 end
 
+-- Zoom Vakit test look (style "ring2", tools/vakit2.py): dots fade from one time's
+-- colour to the next (kerahat spans red), fade to black after İşrak and Yatsı.
+-- Names and their dots are white until their time enters. V.chunk > 0 draws that
+-- many dots as one picture; V.names = false and V.step = 0 leave names or dots out
+-- (the speed tests).
+if V and V.style == "ring2" then
+    local HIDDEN = lvgl.FLAG.HIDDEN
+    local BASE = os.time { year = V.base[1], month = V.base[2], day = V.base[3], hour = 12 }
+    local DW, DH = V.dot[1], V.dot[2]
+    local function show(o, on)
+        if on then o:clear_flag(HIDDEN) else o:add_flag(HIDDEN) end
+    end
+    local function hidden(src)
+        local o = lvgl.Image(ring, { x = 0, y = 0, src = SCRIPT_PATH .. src })
+        o:add_flag(HIDDEN)
+        return o
+    end
+    local function at(m, r, w, h)
+        local a = math.rad((m % 720) * 0.5)
+        return round(RC + r * math.sin(a) - w / 2), round(RC - r * math.cos(a) - h / 2)
+    end
+
+    -- under the names: chunks, single dots, then the dots at the times
+    local chunks, dots, marks, names, state = {}, {}, {}, {}, {}
+    local CW, CH = V.chunk_size[1], V.chunk_size[2]
+    for i = 1, V.cpool do
+        local o = hidden("vk0" .. EXT)
+        o:set { pivot = { x = V.chunk_pivot[1], y = V.chunk_pivot[2] } }
+        chunks[i] = { obj = o, color = 0 }
+    end
+    for i = 1, V.pool do dots[i] = { obj = hidden("vd0" .. EXT), color = 0 } end
+    for i = 1, V.n do marks[i] = hidden("vm" .. EXT) end
+    if V.names then
+        for i = 1, V.n do
+            names[i] = hidden("vw" .. (i - 1) .. EXT)
+            names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
+        end
+    end
+
+    local function times(k)
+        if k < 0 or k >= V.days then return nil end
+        local t, o = {}, k * V.n * 4
+        for i = 1, V.n do
+            local s = o + (i - 1) * 4
+            t[i] = tonumber(V.data:sub(s + 1, s + 2)) * 60 + tonumber(V.data:sub(s + 3, s + 4))
+        end
+        return t
+    end
+    local function today(hour)
+        local now = os.time()
+        local t = os.date("*t", now)
+        local dh = (hour - t.hour) % 24
+        if dh > 12 then dh = dh - 24 end
+        if dh ~= 0 then t = os.date("*t", now + dh * 3600) end
+        local noon = os.time { year = t.year, month = t.month, day = t.day, hour = 12 }
+        return math.floor((noon - BASE) / 86400 + 0.5)
+    end
+    local function setSrc(c, prefix, col)
+        if col ~= c.color then
+            c.color = col
+            c.obj:set { src = SCRIPT_PATH .. prefix .. col .. EXT }
+        end
+    end
+
+    local last = nil
+    local function refresh(hour, minute)
+        local now = hour * 60 + minute
+        local day = today(hour)
+        local lo, hi = now - V.behind, now + 720 - V.behind
+        local ev, dm, dc, cm, cc = {}, {}, {}, {}, {}
+        local step, Q = V.step, V.q
+        for k = -1, 1 do
+            local t = times(day + k)
+            if t then
+                for i = 1, V.n do
+                    local m = k * 1440 + t[i]
+                    if m >= lo and m < hi then ev[i] = m end
+                end
+                for _, sp in ipairs(step > 0 and V.spans2 or {}) do
+                    local s = k * 1440 + t[sp[1]]
+                    local fade = sp[3] == 3
+                    local e = fade and (s + V.fade) or (k * 1440 + t[sp[2]])
+                    -- this span's dots: minute and colour
+                    local run = {}
+                    local m = s + step
+                    while m < e - step / 2 or (fade and m <= e) do
+                        local c = 0
+                        if sp[3] ~= 2 then c = sp[4] + math.min(Q - 1, (m - s) * Q // (e - s)) end
+                        run[#run + 1] = { m, c }
+                        m = m + step
+                    end
+                    local j = 1
+                    while j <= #run do
+                        if V.chunk > 0 and j + V.chunk - 1 <= #run then
+                            local mid = run[j + V.chunk // 2]
+                            if mid[1] >= lo and mid[1] < hi and #cm < V.cpool then
+                                local n = #cm + 1
+                                cm[n], cc[n] = mid[1], mid[2]
+                            end
+                            j = j + V.chunk
+                        else
+                            local d = run[j]
+                            if d[1] >= lo and d[1] < hi and #dm < V.pool then
+                                local n = #dm + 1
+                                dm[n], dc[n] = d[1], d[2]
+                            end
+                            j = j + 1
+                        end
+                    end
+                end
+            end
+        end
+        local key = {}
+        for i = 1, V.n do key[i] = ev[i] and ((ev[i] % 720) .. (ev[i] <= now and "e" or "")) or "-" end
+        key = table.concat(key, ",") .. "|" .. table.concat(dm, ",") .. "|" .. table.concat(cm, ",")
+        if key == last then return end
+        last = key
+
+        for i, c in ipairs(chunks) do
+            show(c.obj, cm[i])
+            if cm[i] then
+                setSrc(c, "vk", cc[i])
+                local mid = cm[i]
+                local a = math.rad((mid % 720) * 0.5)
+                c.obj:set {
+                    x = round(RC + V.ring * math.sin(a) - V.chunk_pivot[1]),
+                    y = round(RC - V.ring * math.cos(a) - V.chunk_pivot[2]),
+                    angle = round((mid % 720) * 5) % 3600,
+                }
+            end
+        end
+        for i, c in ipairs(dots) do
+            show(c.obj, dm[i])
+            if dm[i] then
+                setSrc(c, "vd", dc[i])
+                local x, y = at(dm[i], V.ring, DW, DH)
+                c.obj:set { x = x, y = y }
+            end
+        end
+        for i = 1, V.n do
+            local m = ev[i]
+            show(marks[i], m)
+            if names[i] then show(names[i], m) end
+            if m then
+                local entered = m <= now
+                if entered ~= state[i] then
+                    state[i] = entered
+                    marks[i]:set { src = SCRIPT_PATH .. (entered and ("vmc" .. V.mark_color[i]) or "vm") .. EXT }
+                    if names[i] then
+                        names[i]:set { src = SCRIPT_PATH .. (entered and "v" or "vw") .. (i - 1) .. EXT }
+                        names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
+                    end
+                end
+                local mx, my = at(m, V.ring, V.mark[1], V.mark[2])
+                marks[i]:set { x = mx, y = my }
+                if names[i] then
+                    local x, y = at(m, V.label_r, V.labels[i][1], V.labels[i][2])
+                    local deg = (m % 720) * 0.5
+                    if deg > 90 and deg < 270 then deg = deg - 180 end
+                    names[i]:set { x = x, y = y, angle = round(deg * 10) % 3600 }
+                end
+            end
+        end
+    end
+
+    refreshVakit = function()
+        local h, m = nowHM()
+        if not h then return end
+        pcall(refresh, h, m)
+    end
+end
+
 -- Triple tap: three taps, each within TAP_MS of the one before.
 -- A see-through layer on top takes the taps; an animation (made once) times the gap.
 local taps = 0
-local function shiftHours(dh)
-    shift = (shift + dh + 12) % 24 - 12
+local function shiftMinutes(dm)
+    shift = (shift + dm + 720) % 1440 - 720
     local h, m = nowHM()
     if not h then return end
     target = (h % 12) * 3000 + m * 50
@@ -416,8 +590,8 @@ local tapWindow = dial:Anim {
         if v < 1 then return end
         local n = taps
         taps = 0
-        if L.test and n == 1 then shiftHours(1) end
-        if L.test and n == 2 then shiftHours(-1) end
+        if L.test and n == 1 then shiftMinutes(60) end
+        if L.test and n == 2 then shiftMinutes(10) end
     end,
 }
 local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
@@ -426,6 +600,7 @@ touch:onClicked(function()
     if taps >= 3 then
         taps = 0
         pcall(function() tapWindow:stop() end)
+        if L.test then shiftMinutes(-60); return end
         color = (color + 1) % L.hands
         hand:set { src = SCRIPT_PATH .. "hand" .. color .. EXT }
         hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }

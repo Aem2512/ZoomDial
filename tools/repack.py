@@ -173,7 +173,11 @@ def main():
     # its own id and name, so the band keeps it apart from Zoom Dial
     pack("ZoomNamaz.bin", "1676121230", aod, build="namaz", title="Zoom Namaz")
     pack("ZoomVakit.bin", "1676121240", aod, build="vakit", title="Zoom Vakit")
-    pack("ZoomVakitTest.bin", "1676121241", aod, build="vakittest", title="Zoom Vakit Test")
+    # speed tests of the second Zoom Vakit look (one face each, own ids)
+    for k, (name, what) in enumerate([("A", "Full"), ("B", "NoNames"), ("C", "NoDots"),
+                                      ("D", "Sparse"), ("E", "Merged")]):
+        pack(f"ZoomVakitTest-{name}-{what}.bin", str(1676121241 + k), aod, build=f"test{name}",
+             title=f"ZV Test {name}")
 
 if __name__ == "__main__":
     main()

@@ -17,13 +17,8 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     for name, src in FACES.items():
         shutil.copytree(src, OUT / "faces" / name)
-    # the test face's tap clock (1 tap +1 h, 2 taps -1 h) on Zoom Vakit's PNG pictures:
-    # browsers can't show .rle, and the pictures are the same
-    shutil.copytree(FACES["vakit"], OUT / "faces/vakittest")
-    lua = OUT / "faces/vakittest/main.lua"
-    code = lua.read_text(encoding="utf-8")
-    lua.write_text(code.replace("local require_vakit", "require_layout.test = true\nlocal require_vakit", 1),
-                   encoding="utf-8")
+    # test face A (the second look, tap clock) with PNG pictures: browsers can't show .rle
+    shutil.copytree(ROOT / "build/testpng/app/lua", OUT / "faces/vakittest")
     # the AOD as the band shows it: the hollow dial resting on the full hour
     spec = importlib.util.spec_from_file_location("zd_build", ROOT / "tools/build.py")
     zd = importlib.util.module_from_spec(spec)

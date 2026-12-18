@@ -1,0 +1,162 @@
+"""Zoom Vakit, second look (style "ring2"), for the test faces.
+
+Like Zoom Vakit (tools/vakit.py, style "ring"): names just outside the dial at
+the exact times, white until their time enters, then in its colour; a dot under
+each name, white until then. What changes:
+
+- colours: Güneş red (the sunrise kerahat starts there), İşrak amber,
+  İkindi a sunset coral;
+- the small dots between two times fade smoothly from the earlier time's colour
+  to the later one's (Q steps); kerahat spans stay plain red;
+- after İşrak and Yatsı, which have no next time on the ring, FADE minutes of
+  dots in their colour fade out to black.
+
+Options (one test face each): names on/off, dot step (3 or 6 minutes, or none),
+chunk = 5 to draw five dots as one picture (fewer objects for the band to draw).
+"""
+import datetime, math
+from PIL import Image, ImageDraw
+
+import vakit as V1
+from vakit import NAMES, RED, WHITE, rows, text_image, plain_dot, label_size
+
+COLORS = [
+    (167, 139, 250),   # İmsak    pre-dawn lavender
+    (92, 190, 255),    # Sabah    cool sky
+    RED,               # Güneş    the sunrise kerahat starts
+    (255, 179, 64),    # İşrak    morning amber (the kerahat ends)
+    RED,               # Zeval
+    (255, 214, 10),    # Öğle     iOS yellow
+    (255, 140, 105),   # İkindi   sunset coral
+    RED,               # İsfirar
+    (10, 132, 255),    # Akşam    evening blue
+    RED,               # İştibak
+    (94, 107, 255),    # Yatsı    bright lacivert
+]
+GRAD, PLAIN, FADE_OUT = 1, 2, 3
+# (from, to or None, kind): every time has dots after it until the next one
+SPANS = [(0, 1, GRAD), (1, 2, GRAD), (2, 3, PLAIN), (3, None, FADE_OUT), (4, 5, PLAIN),
+         (5, 6, GRAD), (6, 7, GRAD), (7, 8, PLAIN), (8, 9, GRAD), (9, 10, PLAIN), (10, None, FADE_OUT)]
+Q = 8              # colour steps of a gradient or a fade
+FADE = 30          # minutes of fading dots after İşrak and Yatsı
+CHUNK = 5          # dots per picture in the merged test
+
+def mix(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+def palette():
+    """All dot colours, and where each span's colours start in that list."""
+    pal, base = [RED], []
+    for a, b, kind in SPANS:
+        if kind == PLAIN:
+            base.append(0)
+            continue
+        base.append(len(pal))
+        for j in range(Q):
+            t = (j + 0.5) / Q
+            pal.append(mix(COLORS[a], COLORS[b], t) if kind == GRAD else mix(COLORS[a], (0, 0, 0), t))
+    return pal, base
+
+def chunk_image(color, step, ss=4):
+    """CHUNK dots along the ring as one flat picture, its middle dot at the pivot."""
+    r, d = V1.RING_R, V1.SMALL_D
+    half = (CHUNK - 1) // 2
+    pts = [(r * math.sin(math.radians(k * step * 0.5)), r * (1 - math.cos(math.radians(k * step * 0.5))))
+           for k in range(-half, half + 1)]
+    w = math.ceil(2 * max(abs(x) for x, _ in pts) + d + 4)
+    h = math.ceil(max(y for _, y in pts) + d + 4)
+    h += h % 2 == 0          # odd, so the middle row holds the pivot
+    cx, cy = w / 2, d / 2 + 2
+    im = Image.new("L", (w * ss, h * ss), 0)
+    dr = ImageDraw.Draw(im)
+    for x, y in pts:
+        X, Y = (cx + x) * ss, (cy + y) * ss
+        dr.ellipse([X - d / 2 * ss, Y - d / 2 * ss, X + d / 2 * ss, Y + d / 2 * ss], fill=255)
+    im = im.resize((w, h), Image.LANCZOS)
+    out = Image.new("RGBA", (w, h), color + (0,))
+    out.putalpha(im)
+    return out, (round(cx), round(cy))
+
+def events(day, now_min, table, step, chunk):
+    """Same rules as src/main.lua (style ring2). Returns names [(i, minute)],
+    single dots [(minute, colour)], chunks [(middle minute, colour)]."""
+    pal, base = palette()
+    ev, dots, chunks = {}, [], []
+    lo, hi = now_min - V1.BEHIND, now_min + 720 - V1.BEHIND
+    for k in (-1, 0, 1):
+        t = table.get(day + datetime.timedelta(days=k))
+        if not t:
+            continue
+        for i, m in enumerate(t):
+            m += k * 1440
+            if lo <= m < hi:
+                ev[i] = m
+        if not step:
+            continue
+        for si, (a, b, kind) in enumerate(SPANS):
+            s = k * 1440 + t[a]
+            e = s + FADE if kind == FADE_OUT else k * 1440 + t[b]
+            run = []
+            m = s + step
+            while m < e - step / 2 or (kind == FADE_OUT and m <= e):
+                if kind == PLAIN:
+                    c = 0
+                else:
+                    c = base[si] + min(Q - 1, int((m - s) / (e - s) * Q))
+                run.append((m, c))
+                m += step
+            j = 0
+            while j < len(run):
+                if chunk and j + chunk <= len(run):
+                    mid = run[j + chunk // 2]
+                    if lo <= mid[0] < hi:
+                        chunks.append(mid)
+                    j += chunk
+                else:
+                    if lo <= run[j][0] < hi:
+                        dots.append(run[j])
+                    j += 1
+    return sorted(ev.items()), dots, chunks
+
+def assets(app, font_path, names=True, step=3, chunk=0):
+    days = rows()
+    table = {d: t for d, t in days}
+    size = label_size(font_path, days)
+    pal, base = palette()
+    if names:
+        for i, n in enumerate(NAMES):
+            text_image(n, size, COLORS[i], font_path).save(app / f"v{i}.png")
+            text_image(n, size, WHITE, font_path).save(app / f"vw{i}.png")
+    labs = [text_image(n, size, COLORS[i], font_path) for i, n in enumerate(NAMES)]
+    mark = plain_dot(V1.MARK_D, WHITE)
+    mark.save(app / "vm.png")
+    mark_colors = list(dict.fromkeys(COLORS))
+    for i, c in enumerate(mark_colors):
+        plain_dot(V1.MARK_D, c).save(app / f"vmc{i}.png")
+    dot = plain_dot(V1.SMALL_D, RED)
+    piv = (0, 0)
+    ck = dot
+    for i, c in enumerate(pal):
+        plain_dot(V1.SMALL_D, c).save(app / f"vd{i}.png")
+        if chunk:
+            ck, piv = chunk_image(c, step)
+            ck.save(app / f"vk{i}.png")
+    pool, cpool = 0, 0
+    for d, _ in days[::3]:
+        for now in range(0, 1440, 30):
+            _, ds, cs = events(d, now, table, step, chunk)
+            pool, cpool = max(pool, len(ds)), max(cpool, len(cs))
+    pool, cpool = pool + 4, (cpool + 2 if chunk else 0)   # sampled every 3rd day: a little spare
+    data = "".join("%02d%02d" % divmod(m, 60) for _, t in days for m in t)
+    first = days[0][0]
+    spans = ",".join("{%d,%d,%d,%d}" % (a + 1, (b + 1) if b is not None else 0, kind, base[i])
+                     for i, (a, b, kind) in enumerate(SPANS))
+    return ("local require_vakit = {style=\"ring2\", base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, "
+            "names=%s, dot={%d,%d}, mark={%d,%d}, mark_color={%s}, ring=%d, step=%d, q=%d, fade=%d, "
+            "chunk=%d, chunk_size={%d,%d}, chunk_pivot={%d,%d}, pool=%d, cpool=%d, "
+            "label_r=%d, box=%d, behind=%d, spans2={%s}}\n"
+            % (first.year, first.month, first.day, len(days), len(NAMES), data,
+               ",".join("{%d,%d}" % im.size for im in labs), "true" if names else "false",
+               *dot.size, *mark.size, ",".join(str(mark_colors.index(c)) for c in COLORS),
+               V1.RING_R, step or 0, Q, FADE, chunk, *ck.size, *piv, pool if step else 0, cpool,
+               V1.LABEL_R, V1.BOX, V1.BEHIND, spans))

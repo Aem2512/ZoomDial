@@ -35,6 +35,14 @@ HAND_COLORS = [
     ("grey", (105, 105, 105)), ("hollow", None),
 ]
 HAND_DEFAULT = 1                  # orange
+# Zoom Vakit speed tests (tools/repack.py packs ZoomVakitTest-<name>.bin)
+TESTS = {
+    "A": dict(names=True, step=3, chunk=0),     # the full new look
+    "B": dict(names=False, step=3, chunk=0),    # no names
+    "C": dict(names=True, step=0, chunk=0),     # no small dots
+    "D": dict(names=True, step=6, chunk=0),     # dots every 6 minutes
+    "E": dict(names=True, step=3, chunk=5),     # five dots per picture
+}
 HOLLOW_HAND = (6, 1.5)            # width, outline (px)
 
 LIVE = dict(color=(255, 255, 255), hollow=False, hand=(255, 138, 61), hand_w=HAND_W)
@@ -214,7 +222,8 @@ def diag_aod(name, with_list):
         ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
     return make
 
-def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png"):
+def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None):
+    """ring2: options for tools/vakit2.py (the test look), e.g. dict(names=True, step=3, chunk=0)."""
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
     # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
@@ -232,7 +241,11 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     if vakit_style:
         import vakit
         table += "require_layout.hand_default = 0\n"     # the prayer faces start with the red hand
-        table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
+        if ring2 is not None:
+            import vakit2
+            table += vakit2.assets(app, ROOT / "tools/font.woff", **ring2)
+        else:
+            table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
     if vakit_style:
         # 15 Dec 2026, 17:10: the ikindi kerahat (İsfirar 16:59 -> Akşam 17:44) under the red hand
@@ -286,8 +299,12 @@ def main():
     # Zoom Vakit has an outer ring of dots
     project(ROOT / "build/namaz", vakit_style="dial", save="zoomnamaz_hand")
     project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand")
-    # test: Zoom Vakit with .rle pictures and a tap-driven clock
-    project(ROOT / "build/vakittest", vakit_style="ring", save="zoomvakittest_hand", test=True, ext=".rle")
+    # tests: the second Zoom Vakit look, .rle pictures, a tap clock; one face per speed test
+    for name, opts in TESTS.items():
+        project(ROOT / f"build/test{name}", vakit_style="ring", save=f"zvtest{name}_hand", test=True,
+                ext=".rle", ring2=opts)
+    # the same full look with PNG pictures, for the face chamber (browsers can't show .rle)
+    project(ROOT / "build/testpng", vakit_style="ring", save="zvtestpng_hand", test=True, ring2=TESTS["A"])
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)
