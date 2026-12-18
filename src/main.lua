@@ -86,6 +86,14 @@ local hand = lvgl.Image(root, {
 })
 hand:set { pivot = { x = HW // 2, y = HL // 2 } }
 
+-- Edge fade (L.fade): black at the screen edges, over everything, the hand included.
+-- Placed after the prayer layer is filled in below, so it stays on top.
+local function addFade()
+    for _, f in ipairs(L.fade or {}) do
+        lvgl.Image(root, { x = f[1], y = f[2], src = SCRIPT_PATH .. f[3] .. EXT })
+    end
+end
+
 local function round(v) return math.floor(v + 0.5) end
 
 -- Angles are in 1/100 degree: 0..35999.
@@ -602,6 +610,7 @@ local tapWindow = dial:Anim {
         if L.test and n == 2 then shiftMinutes(10) end
     end,
 }
+addFade()
 local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
 touch:onClicked(function()
     taps = taps + 1

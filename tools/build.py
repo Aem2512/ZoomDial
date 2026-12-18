@@ -218,6 +218,27 @@ def diag_aod(name, with_list):
         ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
     return make
 
+# Edge fade (test faces): black at the screen edges, clear inside, over everything.
+# Four strips instead of one full-screen picture, so the band only blends the edges.
+FADE_X, FADE_Y = 34, 64           # fade depth at the sides and at the top/bottom (px)
+
+def fade_strips(app):
+    """fade_t/b/l/r pictures and their places, as one vignette cut in four."""
+    def alpha(x, y):
+        ax = max(0.0, 1 - min(x + 0.5, W - x - 0.5) / FADE_X)
+        ay = max(0.0, 1 - min(y + 0.5, H - y - 0.5) / FADE_Y)
+        ax, ay = ax * ax * (3 - 2 * ax), ay * ay * (3 - 2 * ay)     # smooth
+        return round(255 * (1 - (1 - ax) * (1 - ay)))
+    parts = [("fade_t", 0, 0, W, FADE_Y), ("fade_b", 0, H - FADE_Y, W, FADE_Y),
+             ("fade_l", 0, FADE_Y, FADE_X, H - 2 * FADE_Y), ("fade_r", W - FADE_X, FADE_Y, FADE_X, H - 2 * FADE_Y)]
+    places = []
+    for name, x0, y0, w, h in parts:
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        im.putalpha(Image.frombytes("L", (w, h), bytes(alpha(x0 + x, y0 + y) for y in range(h) for x in range(w))))
+        im.save(app / f"{name}.png")
+        places.append('{%d,%d,"%s"}' % (x0, y0, name))
+    return "require_layout.fade = {%s}\n" % ",".join(places)
+
 def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None):
     """ring2: options for tools/vakit2.py (the test look), e.g. dict(names=True, step=3, chunk=0)."""
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
@@ -231,7 +252,8 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     # each face keeps its own hand colour
     table += 'require_layout.save = "%s"\n' % save
     if test:
-        table += "require_layout.test = true\n"         # tap +1 h, double tap -1 h
+        table += "require_layout.test = true\n"         # the tap clock
+        table += fade_strips(app)
     if ext != ".png":
         table += 'require_layout.ext = "%s"\n' % ext
     if vakit_style:

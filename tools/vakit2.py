@@ -42,7 +42,7 @@ SPANS = [(0, 1, GRAD), (1, 2, GRAD), (2, 3, PLAIN), (3, None, FADE_OUT), (4, 3, 
          (10, None, FADE_OUT), (0, 10, FADE_IN)]
 Q = 10             # colour steps of a gradient or a fade
 FADE = 60          # minutes of a fade (after İşrak and Yatsı, before Zeval and İmsak)
-MARK_D = 11        # the dot under each name, nearly 3x the small ones
+MARK_D = 8         # the dot under each name, 2x the small ones
 CHUNK = 5          # dots per picture in the merged test
 
 def mix(a, b, t):
