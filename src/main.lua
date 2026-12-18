@@ -445,9 +445,21 @@ if V and V.style == "ring2" then
         end
     end
 
+    -- V.enc == 2: each time is 2 characters of V.alph, the minute of the day in base 64
+    local IDX = {}
+    if V.alph then for i = 1, #V.alph do IDX[V.alph:byte(i)] = i - 1 end end
     local function times(k)
         if k < 0 or k >= V.days then return nil end
-        local t, o = {}, k * V.n * 4
+        local t = {}
+        if V.enc == 2 then
+            local o = k * V.n * 2
+            for i = 1, V.n do
+                local s = o + (i - 1) * 2
+                t[i] = IDX[V.data:byte(s + 1)] * 64 + IDX[V.data:byte(s + 2)]
+            end
+            return t
+        end
+        local o = k * V.n * 4
         for i = 1, V.n do
             local s = o + (i - 1) * 4
             t[i] = tonumber(V.data:sub(s + 1, s + 2)) * 60 + tonumber(V.data:sub(s + 3, s + 4))

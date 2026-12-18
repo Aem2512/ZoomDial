@@ -13,7 +13,7 @@ DOCS = ROOT / "docs"
 # file: (build, [(hour, minute) or "aod:<hour>"], date for the prayer faces)
 SHOTS = {
     "zoomdial.png": ("face", [(10, 10), (14, 35), "aod:10"]),
-    "zoomvakit.png": ("vakit", [(6, 40), (8, 45), (12, 55), (17, 15)]),
+    "zoomvakit.png": ("vakit", [(5, 50), (8, 50), (10, 0), (12, 30), (16, 55), (19, 50), (20, 40)]),
     "zoomnamaz.png": ("namaz", [(6, 40), (8, 45), (12, 55), (17, 15)]),
 }
 

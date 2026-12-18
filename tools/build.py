@@ -36,9 +36,15 @@ HAND_COLORS = [
 ]
 HAND_DEFAULT = 1                  # orange
 # Zoom Vakit speed tests (tools/repack.py packs ZoomVakitTest-<name>.bin)
-TESTS = {
-    "V3": dict(names=True, step=6, chunk=0),    # dots about every 6 minutes, evenly spaced
-}
+# Zoom Vakit as released: the V3.1 look (dots about every 6 minutes, evenly spaced),
+# .rle pictures, edge fade. One face per range of the takvim table; all share one id,
+# so the next file installs over the last. (name, first day, last day, band title)
+import datetime as _dt
+VAKIT = dict(names=True, step=6, chunk=0)
+FINALS = [
+    ("ZoomVakit_Istanbul_2026-12_to_2033-12", _dt.date(2026, 12, 1), _dt.date(2033, 12, 31), "Zoom Vakit 2033"),
+    ("ZoomVakit_Istanbul_2034-01_to_2040-12", _dt.date(2034, 1, 1), _dt.date(2040, 12, 31), "Zoom Vakit 2040"),
+]
 HOLLOW_HAND = (6, 1.5)            # width, outline (px)
 
 LIVE = dict(color=(255, 255, 255), hollow=False, hand=(255, 138, 61), hand_w=HAND_W)
@@ -222,6 +228,17 @@ def diag_aod(name, with_list):
 # Four strips instead of one full-screen picture, so the band only blends the edges.
 FADE_X, FADE_Y = 34, 64           # fade depth at the sides and at the top/bottom (px)
 
+def fade_frame():
+    """The four fade strips as one screen picture (for previews)."""
+    out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    def alpha(x, y):
+        ax = max(0.0, 1 - min(x + 0.5, W - x - 0.5) / FADE_X)
+        ay = max(0.0, 1 - min(y + 0.5, H - y - 0.5) / FADE_Y)
+        ax, ay = ax * ax * (3 - 2 * ax), ay * ay * (3 - 2 * ay)
+        return round(255 * (1 - (1 - ax) * (1 - ay)))
+    out.putalpha(Image.frombytes("L", (W, H), bytes(alpha(x, y) for y in range(H) for x in range(W))))
+    return out
+
 def fade_strips(app):
     """fade_t/b/l/r pictures and their places, as one vignette cut in four."""
     def alpha(x, y):
@@ -239,7 +256,8 @@ def fade_strips(app):
         places.append('{%d,%d,"%s"}' % (x0, y0, name))
     return "require_layout.fade = {%s}\n" % ",".join(places)
 
-def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None):
+def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None,
+            fade=False):
     """ring2: options for tools/vakit2.py (the test look), e.g. dict(names=True, step=3, chunk=0)."""
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
@@ -253,6 +271,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     table += 'require_layout.save = "%s"\n' % save
     if test:
         table += "require_layout.test = true\n"         # the tap clock
+    if fade:
         table += fade_strips(app)
     if ext != ".png":
         table += 'require_layout.ext = "%s"\n' % ext
@@ -267,11 +286,18 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
     if vakit_style:
         # 15 Dec 2026, 17:10: the ikindi kerahat (İsfirar 16:59 -> Akşam 17:44) under the red hand
-        import datetime, vakit
+        import datetime, vakit, vakit2
         red = dict(LIVE, hand=HAND_COLORS[0][1])
-        preview = vakit.overlay(view(5 * 30 + 10 * 0.5, red), 5 * 30 + 10 * 0.5, CAMERA_R,
-                                datetime.date(2026, 12, 15), 17 * 60 + 10, ROOT / "tools/font.woff",
-                                vakit_style).convert("RGB")
+        frame = view(5 * 30 + 10 * 0.5, red)
+        if ring2 is not None:
+            frame = vakit2.overlay(frame, 5 * 30 + 10 * 0.5, CAMERA_R, datetime.date(2026, 12, 15),
+                                   17 * 60 + 10, ROOT / "tools/font.woff", ring2.get("step", 6))
+        else:
+            frame = vakit.overlay(frame, 5 * 30 + 10 * 0.5, CAMERA_R, datetime.date(2026, 12, 15),
+                                  17 * 60 + 10, ROOT / "tools/font.woff", vakit_style)
+        if fade:
+            frame.alpha_composite(fade_frame())
+        preview = frame.convert("RGB")
     else:
         preview = view(10 * 30 + 10 * 0.5, LIVE).convert("RGB")      # 10:10
     preview.save(out / "preview.png")
@@ -316,13 +342,12 @@ def main():
     # the prayer faces, packed by tools/repack.py: Zoom Namaz colours the dial's own dots,
     # Zoom Vakit has an outer ring of dots
     project(ROOT / "build/namaz", vakit_style="dial", save="zoomnamaz_hand")
-    project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand")
-    # tests: the second Zoom Vakit look, .rle pictures, a tap clock; one face per speed test
-    for name, opts in TESTS.items():
-        project(ROOT / f"build/test{name}", vakit_style="ring", save=f"zvtest{name}_hand", test=True,
-                ext=".rle", ring2=opts)
-    # the same full look with PNG pictures, for the face chamber (browsers can't show .rle)
-    project(ROOT / "build/testpng", vakit_style="ring", save="zvtestpng_hand", test=True, ring2=TESTS["V3"])
+    # Zoom Vakit with PNG pictures, the first range: for the face chamber and the README
+    project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand", fade=True,
+            ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
+    for k, (name, start, end, _title) in enumerate(FINALS):
+        project(ROOT / f"build/final{k + 1}", vakit_style="ring", save="zoomvakit_hand", ext=".rle",
+                fade=True, ring2=dict(VAKIT, start=start, end=end))
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)

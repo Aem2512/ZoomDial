@@ -94,7 +94,6 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         <button id="f-dial" data-face="dial" aria-pressed="false">Zoom Dial</button>
         <button id="f-vakit" data-face="vakit" aria-pressed="true">Zoom Vakit · v1</button>
         <button id="f-namaz" data-face="namaz" aria-pressed="false">Zoom Namaz · v2</button>
-        <button id="f-vakittest" data-face="vakittest" aria-pressed="false">V3 · test</button>
       </div>
     </div>
 
@@ -244,7 +243,7 @@ function __dump()
 end
 `;
 
-const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/", vakittest: "faces/vakittest/" };
+const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/" };
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen"), g = canvas.getContext("2d");
 const dpr = Math.min(3, window.devicePixelRatio || 1);

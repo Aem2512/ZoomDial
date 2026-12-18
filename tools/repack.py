@@ -172,9 +172,11 @@ def main():
     pack("ZoomDial.bin", "1676121220", aod)
     # its own id and name, so the band keeps it apart from Zoom Dial
     pack("ZoomNamaz.bin", "1676121230", aod, build="namaz", title="Zoom Namaz")
-    pack("ZoomVakit.bin", "1676121240", aod, build="vakit", title="Zoom Vakit")
-    # speed tests of the second Zoom Vakit look (one face each, own ids)
-    pack("ZoomVakit-V3-Test.bin", "1676121250", aod, build="testV3", title="Zoom Vakit V3")
+    # Zoom Vakit: one face per range of the takvim, all with Zoom Vakit's id (each installs
+    # over the last; the hand colour stays)
+    import build as zb
+    for k, (name, _start, _end, title) in enumerate(zb.FINALS):
+        pack(f"{name}.bin", "1676121240", aod, build=f"final{k + 1}", title=title)
 
 if __name__ == "__main__":
     main()

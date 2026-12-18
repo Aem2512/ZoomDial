@@ -164,7 +164,7 @@ def plain_dot(d, color, ss=4):
 def assets(app, font_path, style="dial"):
     """Pictures and the Lua table `require_vakit`. style "dial": Zoom Namaz, the dial's
     own dots coloured; "ring": Zoom Vakit, an outer ring of dots."""
-    days = rows()
+    days = [r for r in rows() if r[0] <= datetime.date(2030, 12, 31)]   # as released
     size = label_size(font_path, days)
     print(f"prayer names: {size} px")
     labs = labels(font_path, size)

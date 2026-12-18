@@ -18,42 +18,54 @@ huge circle, one hand from edge to edge. No digital clock.
 - No timers are made or deleted.
 
 ## Install
-Download a `.bin` from the [latest release](https://github.com/Aem2512/ZoomDial/releases/latest)
-and install it with the Mi Band 11 watch faces app. Each face has its own id,
-so all three can be on the band together:
+Download from the [latest release](https://github.com/Aem2512/ZoomDial/releases/latest)
+and install with the Mi Band 11 watch faces app.
 
 | File | Face |
 |---|---|
 | `ZoomDial.bin` | Zoom Dial |
-| `ZoomVakit.bin` | Zoom Vakit: prayer times on an outer ring |
-| `ZoomNamaz.bin` | Zoom Namaz: prayer times on the dial's own dots |
+| `ZoomVakit_Istanbul_2026-12_to_2033-12.bin` | Zoom Vakit, prayer times until the end of 2033 |
+| `ZoomVakit_Istanbul_2034-01_to_2040-12.bin` | Zoom Vakit, prayer times 2034 to 2040 |
+| `ZoomNamaz.bin` | Zoom Namaz (older variant, times until 2030) |
 
-## Prayer times: Zoom Vakit and Zoom Namaz
-Zoom Dial plus the prayer times of the Türkiye Takvimi for Istanbul, with the
-red hand by default. For the next hours, the names of İmsak, Sabah, Güneş,
-İşrak, Zeval, Öğle, İkindi, İsfirar, Akşam, İştibak and Yatsı sit just outside
-the dial at their exact times, each in its own colour. Every kerahat span is
-red: Güneş to İşrak, Zeval to Öğle, İsfirar to Akşam, İştibak to Yatsı.
+The two Zoom Vakit files are one face: install the 2034 file in January 2034 and it
+replaces the first (same face id, the hand colour stays). The release zip holds
+just these two.
 
-**Zoom Vakit** leaves the dial white. An outer ring carries a white dot at
-each time and small dots between times, in the earlier time's colour.
+## Zoom Vakit: prayer times
+Zoom Dial plus the prayer times of the Türkiye Takvimi for Istanbul, with the red
+hand by default (triple tap changes it).
 
-![Zoom Vakit at 06:40, 08:45, 12:55 and 17:15](docs/zoomvakit.png)
+- The names of İmsak, Sabah, Güneş, İşrak, Zeval, Öğle, İkindi, İsfirar, Akşam,
+  İştibak and Yatsı sit just outside the dial at their exact times, each with a dot
+  under it. Name and dot are white until the time enters, then take its colour.
+- Small dots, evenly spaced, run from one time to the next and fade from the
+  earlier time's colour into the next one's. Every kerahat span is red: Güneş to
+  İşrak, Zeval to Öğle, İsfirar to Akşam, İştibak to Yatsı.
+- After İşrak and Yatsı the dots fade out to black over an hour; before Zeval and
+  İmsak they grow out of black over an hour.
+- Colours: İmsak lavender, Sabah sky, İşrak amber, Öğle yellow, İkindi sunset
+  coral, Akşam blue, Yatsı lacivert; Güneş, Zeval, İsfirar and İştibak red.
+- The screen edges fade to black, over everything.
 
-**Zoom Namaz** colours the dial's own 10-minute dots by the span they fall in.
-A kerahat starts on the dot before its time, a prayer on the dot after it;
-dots in kuşluk and at night stay white.
+![Zoom Vakit at 05:50, 08:50, 10:00, 12:30, 16:55, 19:50 and 20:40](docs/zoomvakit.png)
 
-![Zoom Namaz at 06:40, 08:45, 12:55 and 17:15](docs/zoomnamaz.png)
+The times are the Türkiye Takvimi table itself, from
+[turktakvim.com](https://www.turktakvim.com/) ("Diğer Vakitler", Istanbul), in
+`data/istanbul_turktakvim.csv` (2026-12-01 to 2040-12-31). Nothing is calculated:
+the face looks up today's row. Each time is stored as 2 characters (the minute of
+the day in base 64), so seven years fit in about 57 KB; the build decodes every
+time back and stops if one differs from the table. Pictures are Xiaomi `.rle`
+(`tools/rle.py`), so the band does no PNG decoding. The AOD is the plain Zoom Dial
+AOD.
 
-The times are the Türkiye Takvimi table itself (turktakvim.com, Istanbul,
-`data/istanbul_turktakvim.csv`, 2026-12-01 to 2030-12-31); the face only
-looks up today's row (`tools/vakit.py`). The AOD is the plain Zoom Dial AOD.
+**Zoom Namaz** is an older variant that colours the dial's own dots instead.
+
+![Zoom Namaz](docs/zoomnamaz.png)
 
 ## Build
 `python tools/build.py` draws the pictures and the Lua faces, then
-`python tools/repack.py` packs `dist/ZoomDial.bin`, `ZoomVakit.bin` and
-`ZoomNamaz.bin`. The workflow runs both and uploads them as the `ZoomDial`
+`python tools/repack.py` packs everything into `dist/`. The workflow runs both and uploads them as the `ZoomDial`
 artifact.
 
 Why not EasyFace: it stores AOD pictures compressed, and the Band 11 shows no
@@ -68,7 +80,7 @@ band's LVGL, with a clock you can set and speed up, triple tap, AOD and wake.
 
 ## Change the look
 - Dial geometry, colours and AOD: top of `tools/build.py`
-- Prayer colours, names and spans: top of `tools/vakit.py`
+- Zoom Vakit colours, spans and fades: top of `tools/vakit2.py`; its date ranges: `FINALS` in `tools/build.py`
 - Glide and wake timing: `CFG` in `src/main.lua`
 
 ## Credits

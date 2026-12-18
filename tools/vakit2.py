@@ -131,10 +131,29 @@ def events(day, now_min, table, step, chunk):
                     j += 1
     return sorted(ev.items()), dots, chunks
 
-def assets(app, font_path, names=True, step=3, chunk=0):
-    days = rows()
+# Times are stored 2 characters each: the minute of the day (0..1439) in base 64.
+# Lossless: the build decodes every one back and compares it with the table.
+ALPH = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"
+
+def encode(m):
+    return ALPH[m // 64] + ALPH[m % 64]
+
+def decode(s):
+    return ALPH.index(s[0]) * 64 + ALPH.index(s[1])
+
+MARGIN = 7          # days of the table kept on each side of a face's range
+
+def assets(app, font_path, names=True, step=3, chunk=0, start=None, end=None):
+    """start, end: the dates the face covers (datetime.date); a week more is kept
+    on each side so yesterday's and tomorrow's dots are there at the edges."""
+    every = rows()
+    size = label_size(font_path, every)
+    days = every
+    if start or end:
+        lo = (start or every[0][0]) - datetime.timedelta(days=MARGIN)
+        hi = (end or every[-1][0]) + datetime.timedelta(days=MARGIN)
+        days = [r for r in every if lo <= r[0] <= hi]
     table = {d: t for d, t in days}
-    size = label_size(font_path, days)
     pal, base = palette()
     if names:
         for i, n in enumerate(NAMES):
@@ -160,16 +179,48 @@ def assets(app, font_path, names=True, step=3, chunk=0):
             _, ds, cs = events(d, now, table, step, chunk)
             pool, cpool = max(pool, len(ds)), max(cpool, len(cs))
     pool, cpool = pool + 4, (cpool + 2 if chunk else 0)   # sampled every 3rd day: a little spare
-    data = "".join("%02d%02d" % divmod(m, 60) for _, t in days for m in t)
+    data = "".join(encode(m) for _, t in days for m in t)
+    flat = [m for _, t in days for m in t]
+    assert [decode(data[i:i + 2]) for i in range(0, len(data), 2)] == flat, "time storage is not lossless"
     first = days[0][0]
+    print(f"prayer table: {days[0][0]} .. {days[-1][0]}, {len(days)} days, {len(data)} bytes")
     spans = ",".join("{%d,%d,%d,%d}" % (a + 1, (b + 1) if b is not None else 0, kind, base[i])
                      for i, (a, b, kind) in enumerate(SPANS))
-    return ("local require_vakit = {style=\"ring2\", base={%d,%d,%d}, days=%d, n=%d, data=\"%s\", labels={%s}, "
+    return ("local require_vakit = {style=\"ring2\", base={%d,%d,%d}, days=%d, n=%d, enc=2, alph=\"%s\", "
+            "data=\"%s\", labels={%s}, "
             "names=%s, dot={%d,%d}, mark={%d,%d}, mark_color={%s}, ring=%d, step=%d, q=%d, fade=%d, "
             "chunk=%d, chunk_size={%d,%d}, chunk_pivot={%d,%d}, pool=%d, cpool=%d, "
             "label_r=%d, box=%d, behind=%d, spans2={%s}}\n"
-            % (first.year, first.month, first.day, len(days), len(NAMES), data,
+            % (first.year, first.month, first.day, len(days), len(NAMES), ALPH, data,
                ",".join("{%d,%d}" % im.size for im in labs), "true" if names else "false",
                *dot.size, *mark.size, ",".join(str(mark_colors.index(c)) for c in COLORS),
                V1.RING_R, step or 0, Q, FADE, chunk, *ck.size, *piv, pool if step else 0, cpool,
                V1.LABEL_R, V1.BOX, V1.BEHIND, spans))
+
+def overlay(frame, hand_deg, camera_r, day, now_min, font_path, step=6):
+    """The prayer layer on a screen frame (for the preview), as src/main.lua places it."""
+    W, H = frame.size
+    a = math.radians(hand_deg)
+    cx, cy = W / 2 - camera_r * math.sin(a), H / 2 + camera_r * math.cos(a)
+    every = rows()
+    size = label_size(font_path, every)
+    pal, _ = palette()
+    ev, dots, _ = events(day, now_min, {d: t for d, t in every}, step, 0)
+
+    def put(im, minute, r, turn=False):
+        deg = (minute % 720) * 0.5
+        if turn:
+            im = im.rotate(-(deg - 180 if 90 < deg < 270 else deg), resample=Image.BICUBIC, expand=True)
+        t = math.radians(deg)
+        x, y = cx + r * math.sin(t), cy - r * math.cos(t)
+        layer = Image.new("RGBA", frame.size, (0, 0, 0, 0))
+        layer.paste(im, (round(x - im.width / 2), round(y - im.height / 2)))
+        frame.alpha_composite(layer)
+
+    for m, c in dots:
+        put(plain_dot(V1.SMALL_D, pal[c]), m, V1.RING_R)
+    for i, m in ev:
+        entered = m <= now_min
+        put(plain_dot(MARK_D, COLORS[i] if entered else WHITE), m, V1.RING_R)
+        put(text_image(NAMES[i], size, COLORS[i] if entered else WHITE, font_path), m, V1.LABEL_R, turn=True)
+    return frame

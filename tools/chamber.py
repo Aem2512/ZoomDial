@@ -17,8 +17,6 @@ def main():
     shutil.rmtree(OUT, ignore_errors=True)
     for name, src in FACES.items():
         shutil.copytree(src, OUT / "faces" / name)
-    # test face A (the second look, tap clock) with PNG pictures: browsers can't show .rle
-    shutil.copytree(ROOT / "build/testpng/app/lua", OUT / "faces/vakittest")
     # the AOD as the band shows it: the hollow dial resting on the full hour
     spec = importlib.util.spec_from_file_location("zd_build", ROOT / "tools/build.py")
     zd = importlib.util.module_from_spec(spec)
