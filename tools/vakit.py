@@ -45,6 +45,7 @@ SPANS = [(0, 1, COLORS[0], False), (1, 2, COLORS[1], False), (2, 3, RED, True), 
          (5, 6, COLORS[5], False), (6, 7, COLORS[6], False), (7, 8, RED, True),
          (8, 9, COLORS[8], False), (9, 10, RED, True)]
 DOT_COLORS = list(dict.fromkeys(c for _, _, c, _ in SPANS))
+MARK_COLORS = list(dict.fromkeys(COLORS))
 
 DOT_R = 417                         # the dial's dots (tools/build.py: MARK_OUT - HOUR_LINE[0] / 2)
 DOT_D = 10                          # their size (tools/build.py: DOT)
@@ -175,9 +176,15 @@ def assets(app, font_path, style="dial"):
             dot.save(app / f"vd{i}.png")
         mark = plain_dot(MARK_D, WHITE)
         mark.save(app / "vm.png")
+        # names white until their time enters, then in its colour; their dots too
+        for i, n in enumerate(NAMES):
+            text_image(n, size, WHITE, font_path).save(app / f"vw{i}.png")
+        for i, c in enumerate(MARK_COLORS):
+            plain_dot(MARK_D, c).save(app / f"vmc{i}.png")
         table = {d: t for d, t in days}
         pool = max(len(events(d, now, table, "ring")[1]) for d, _ in days for now in range(0, 1440, 20))
-        extra = "mark={%d,%d}, ring=%d, step=%d, pool=%d, " % (*mark.size, RING_R, STEP, pool)
+        extra = "mark={%d,%d}, mark_color={%s}, ring=%d, step=%d, pool=%d, " % (
+            *mark.size, ",".join(str(MARK_COLORS.index(c)) for c in COLORS), RING_R, STEP, pool)
     else:
         for i, c in enumerate(DOT_COLORS):
             dot = cover_dot(c)
@@ -261,8 +268,12 @@ def overlay(frame, hand_deg, camera_r, day, now_min, font_path, style="dial"):
         small = [plain_dot(SMALL_D, c) for c in DOT_COLORS]
         for m, c in dots:
             put(small[c], m, RING_R)
+        size = label_size(font_path, rows())
         for i, m in ev:
-            put(plain_dot(MARK_D, WHITE), m, RING_R)
+            entered = m <= now_min
+            put(plain_dot(MARK_D, COLORS[i] if entered else WHITE), m, RING_R)
+            if not entered:
+                labs[i] = text_image(NAMES[i], size, WHITE, font_path)
     else:
         covers = [cover_dot(c) for c in DOT_COLORS]
         for m12, c in dots.items():

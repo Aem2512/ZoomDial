@@ -173,6 +173,7 @@ def main():
     # its own id and name, so the band keeps it apart from Zoom Dial
     pack("ZoomNamaz.bin", "1676121230", aod, build="namaz", title="Zoom Namaz")
     pack("ZoomVakit.bin", "1676121240", aod, build="vakit", title="Zoom Vakit")
+    pack("ZoomVakitTest.bin", "1676121241", aod, build="vakittest", title="Zoom Vakit Test")
 
 if __name__ == "__main__":
     main()

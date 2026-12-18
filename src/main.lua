@@ -6,12 +6,13 @@ local lvgl = require("lvgl")
 local dataman = require("dataman")
 
 local L = require_layout
+local EXT = L.ext or ".png"      -- ".rle" in builds whose pictures need no PNG decoding
 local CFG = {
     W = 212, H = 520,
     STEP_MS = 700,     -- glide for each new minute
     WAKE_MS = 1200,    -- sweep from the full hour (the AOD) when the screen turns on
     SETTLE_MS = 100,   -- wait for all four time digits before gliding
-    TAP_MS = 450,      -- longest gap between the taps of a triple tap
+    TAP_MS = 450,      -- longest gap between two taps of one gesture
 }
 local C = L.dial // 2
 
@@ -35,7 +36,7 @@ local root = plain(nil, {
 local dial = plain(root, { x = 0, y = 0, w = L.dial, h = L.dial, bg_opa = 0 })
 for n = 0, 11 do
     local p = L.sectors[n + 1]
-    lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. ".png" })
+    lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. EXT })
 end
 
 -- Zoom Namaz and Zoom Vakit: the prayer names (and Zoom Vakit's ring of dots) lie just
@@ -81,7 +82,7 @@ local color = loadColor()
 local HW, HL = L.hand[1], L.hand[2]
 local hand = lvgl.Image(root, {
     x = CFG.W // 2 - HW // 2, y = CFG.H // 2 - HL // 2,
-    src = SCRIPT_PATH .. "hand" .. color .. ".png",
+    src = SCRIPT_PATH .. "hand" .. color .. EXT,
 })
 hand:set { pivot = { x = HW // 2, y = HL // 2 } }
 
@@ -166,13 +167,22 @@ local settle = dial:Anim {
 local digits = {}
 local LIMIT = { 2, 9, 5, 9 }
 
+-- Test builds (L.test): one tap moves the face's own clock an hour on, two taps an
+-- hour back (not synced to the band's clock). shift stays within -12..11 hours.
+local shift = 0
+local function nowHM()
+    local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
+    if not (hh and hl and mh and ml) then return nil end
+    return (hh * 10 + hl + shift) % 24, mh * 10 + ml
+end
+
 -- The AOD rests on the full hour.
 local function fullHour() return target - target % 3000 end
 
 local function update()
-    local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
-    if not (hh and hl and mh and ml) then return end
-    local new = ((hh * 10 + hl) % 12) * 3000 + (mh * 10 + ml) * 50
+    local h, m = nowHM()
+    if not h then return end
+    local new = (h % 12) * 3000 + m * 50
     if new == target then return end
     local first = target == nil
     target = new
@@ -221,14 +231,14 @@ if V then
     local covers, smalls, marks = {}, {}, {}
     if RING then
         -- under the names: the small dots, then the white dots at the times
-        for i = 1, V.pool do smalls[i] = { obj = hidden(ring, "vd0.png"), color = 0 } end
-        for i = 1, V.n do marks[i] = hidden(ring, "vm.png") end
+        for i = 1, V.pool do smalls[i] = { obj = hidden(ring, "vd0" .. EXT), color = 0 } end
+        for i = 1, V.n do marks[i] = hidden(ring, "vm" .. EXT) end
     else
         -- one coloured cover per dial dot (:10 to :50 of every hour), fixed on the dial
         for h = 0, 11 do
             for k = 1, 5 do
                 local m12 = h * 60 + k * 10
-                local o = hidden(dial, "vd0.png")
+                local o = hidden(dial, "vd0" .. EXT)
                 local x, y = at(C, m12, V.dot_r, DW, DH)
                 o:set { x = x, y = y }
                 covers[#covers + 1] = { obj = o, m12 = m12, color = 0 }
@@ -236,9 +246,10 @@ if V then
         end
     end
 
-    local names = {}
+    local names, nameIn = {}, {}
     for i = 1, V.n do
-        names[i] = hidden(ring, "v" .. (i - 1) .. ".png")
+        -- Zoom Vakit: names (and their dots) are white until their time enters
+        names[i] = hidden(ring, (RING and "vw" or "v") .. (i - 1) .. EXT)
         names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
     end
 
@@ -283,7 +294,7 @@ if V then
     local function setColor(c, col)
         if col ~= c.color then
             c.color = col
-            c.obj:set { src = SCRIPT_PATH .. "vd" .. col .. ".png" }
+            c.obj:set { src = SCRIPT_PATH .. "vd" .. col .. EXT }
         end
     end
 
@@ -306,7 +317,9 @@ if V then
             end
         end
         local key = {}
-        for i = 1, V.n do key[i] = ev[i] and (ev[i] % 720) or "-" end
+        for i = 1, V.n do
+            key[i] = ev[i] and ((ev[i] % 720) .. ((RING and ev[i] <= now) and "e" or "")) or "-"
+        end
         local dm, dc = {}, {}
         if RING then
             -- small dots every STEP minutes between two times, inside the window
@@ -351,6 +364,16 @@ if V then
             local m = ev[i]
             show(names[i], m)
             if RING then show(marks[i], m) end
+            if m and RING then
+                -- white until the time enters, then the time's colour
+                local entered = m <= now
+                if entered ~= nameIn[i] then
+                    nameIn[i] = entered
+                    names[i]:set { src = SCRIPT_PATH .. (entered and "v" or "vw") .. (i - 1) .. EXT }
+                    names[i]:set { pivot = { x = V.labels[i][1] // 2, y = V.labels[i][2] // 2 } }
+                    marks[i]:set { src = SCRIPT_PATH .. (entered and ("vmc" .. V.mark_color[i]) or "vm") .. EXT }
+                end
+            end
             if m then
                 local x, y = at(RC, m, V.label_r, V.labels[i][1], V.labels[i][2])
                 names[i]:set { x = x, y = y }
@@ -367,19 +390,35 @@ if V then
     end
 
     refreshVakit = function()
-        local hh, hl, mh, ml = digits[1], digits[2], digits[3], digits[4]
-        if not (hh and hl and mh and ml) then return end
-        pcall(refresh, hh * 10 + hl, mh * 10 + ml)
+        local h, m = nowHM()
+        if not h then return end
+        pcall(refresh, h, m)
     end
 end
 
 -- Triple tap: three taps, each within TAP_MS of the one before.
 -- A see-through layer on top takes the taps; an animation (made once) times the gap.
 local taps = 0
+local function shiftHours(dh)
+    shift = (shift + dh + 12) % 24 - 12
+    local h, m = nowHM()
+    if not h then return end
+    target = (h % 12) * 3000 + m * 50
+    if screenOn then
+        refreshVakit()
+        glide(target, CFG.WAKE_MS)
+    end
+end
 local tapWindow = dial:Anim {
     run = false, start_value = 0, end_value = 1, duration = CFG.TAP_MS,
     repeat_count = 1, path = "linear",
-    exec_cb = function(_, v) if v >= 1 then taps = 0 end end,
+    exec_cb = function(_, v)
+        if v < 1 then return end
+        local n = taps
+        taps = 0
+        if L.test and n == 1 then shiftHours(1) end
+        if L.test and n == 2 then shiftHours(-1) end
+    end,
 }
 local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
 touch:onClicked(function()
@@ -388,7 +427,7 @@ touch:onClicked(function()
         taps = 0
         pcall(function() tapWindow:stop() end)
         color = (color + 1) % L.hands
-        hand:set { src = SCRIPT_PATH .. "hand" .. color .. ".png" }
+        hand:set { src = SCRIPT_PATH .. "hand" .. color .. EXT }
         hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
         saveColor(color)
         return

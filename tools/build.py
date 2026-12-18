@@ -214,7 +214,7 @@ def diag_aod(name, with_list):
         ET.ElementTree(face).write(out / "AOD/AOD.fprj", encoding="utf-16", xml_declaration=True)
     return make
 
-def project(out, aod=None, vakit_style=None, save="zoomdial_hand"):
+def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png"):
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
     # AIR-pixel/miband11-watchface-maker, whose Lua faces keep a working AOD
@@ -225,6 +225,10 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand"):
     table = assets(app)
     # each face keeps its own hand colour
     table += 'require_layout.save = "%s"\n' % save
+    if test:
+        table += "require_layout.test = true\n"         # tap +1 h, double tap -1 h
+    if ext != ".png":
+        table += 'require_layout.ext = "%s"\n' % ext
     if vakit_style:
         import vakit
         table += "require_layout.hand_default = 0\n"     # the prayer faces start with the red hand
@@ -249,6 +253,9 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand"):
     ET.ElementTree(face).write(fprj, encoding="utf-16", xml_declaration=True)
     if aod:
         aod(out)
+    if ext == ".rle":
+        import rle
+        rle.convert_dir(app)                             # same pictures, no PNG decoding
     return fprj
 
 def compile_face(fprj, out, compiler, runner, face_id, version, dest):
@@ -279,6 +286,8 @@ def main():
     # Zoom Vakit has an outer ring of dots
     project(ROOT / "build/namaz", vakit_style="dial", save="zoomnamaz_hand")
     project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand")
+    # test: Zoom Vakit with .rle pictures and a tap-driven clock
+    project(ROOT / "build/vakittest", vakit_style="ring", save="zoomvakittest_hand", test=True, ext=".rle")
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)

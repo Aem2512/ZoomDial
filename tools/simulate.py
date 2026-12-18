@@ -43,7 +43,12 @@ lua.execute((APP / "main.lua").read_text())
 
 cache = {}
 def load(p):
-    if p not in cache: cache[p] = Image.open(p).convert("RGBA")
+    if p not in cache:
+        if p.endswith(".rle"):
+            import rle
+            cache[p] = rle.decode(open(p, "rb").read())
+        else:
+            cache[p] = Image.open(p).convert("RGBA")
     return cache[p]
 
 def render():
