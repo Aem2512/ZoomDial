@@ -174,10 +174,7 @@ def main():
     pack("ZoomNamaz.bin", "1676121230", aod, build="namaz", title="Zoom Namaz")
     pack("ZoomVakit.bin", "1676121240", aod, build="vakit", title="Zoom Vakit")
     # speed tests of the second Zoom Vakit look (one face each, own ids)
-    for k, (name, what) in enumerate([("A", "Full"), ("B", "NoNames"), ("C", "NoDots"),
-                                      ("D", "Sparse"), ("E", "Merged")]):
-        pack(f"ZoomVakitTest-{name}-{what}.bin", str(1676121241 + k), aod, build=f"test{name}",
-             title=f"ZV Test {name}")
+    pack("ZoomVakit-V3-Test.bin", "1676121250", aod, build="testV3", title="Zoom Vakit V3")
 
 if __name__ == "__main__":
     main()

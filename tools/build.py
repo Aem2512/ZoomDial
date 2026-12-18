@@ -37,11 +37,7 @@ HAND_COLORS = [
 HAND_DEFAULT = 1                  # orange
 # Zoom Vakit speed tests (tools/repack.py packs ZoomVakitTest-<name>.bin)
 TESTS = {
-    "A": dict(names=True, step=3, chunk=0),     # the full new look
-    "B": dict(names=False, step=3, chunk=0),    # no names
-    "C": dict(names=True, step=0, chunk=0),     # no small dots
-    "D": dict(names=True, step=6, chunk=0),     # dots every 6 minutes
-    "E": dict(names=True, step=3, chunk=5),     # five dots per picture
+    "V3": dict(names=True, step=6, chunk=0),    # dots about every 6 minutes, evenly spaced
 }
 HOLLOW_HAND = (6, 1.5)            # width, outline (px)
 
@@ -304,7 +300,7 @@ def main():
         project(ROOT / f"build/test{name}", vakit_style="ring", save=f"zvtest{name}_hand", test=True,
                 ext=".rle", ring2=opts)
     # the same full look with PNG pictures, for the face chamber (browsers can't show .rle)
-    project(ROOT / "build/testpng", vakit_style="ring", save="zvtestpng_hand", test=True, ring2=TESTS["A"])
+    project(ROOT / "build/testpng", vakit_style="ring", save="zvtestpng_hand", test=True, ring2=TESTS["V3"])
     for out, aod, face_id, dest in builds:
         fprj = project(out, aod)
         print(fprj)

@@ -33,12 +33,16 @@ COLORS = [
     RED,               # İştibak
     (94, 107, 255),    # Yatsı    bright lacivert
 ]
-GRAD, PLAIN, FADE_OUT = 1, 2, 3
-# (from, to or None, kind): every time has dots after it until the next one
-SPANS = [(0, 1, GRAD), (1, 2, GRAD), (2, 3, PLAIN), (3, None, FADE_OUT), (4, 5, PLAIN),
-         (5, 6, GRAD), (6, 7, GRAD), (7, 8, PLAIN), (8, 9, GRAD), (9, 10, PLAIN), (10, None, FADE_OUT)]
-Q = 8              # colour steps of a gradient or a fade
-FADE = 30          # minutes of fading dots after İşrak and Yatsı
+GRAD, PLAIN, FADE_OUT, FADE_IN = 1, 2, 3, 4
+# (from, to, kind). GRAD/PLAIN: dots between two times. FADE_OUT: FADE minutes after
+# `from`, its colour going to black. FADE_IN: FADE minutes before `from`, out of black,
+# from the colour of `to` into the colour of `from` (as if the time is coming).
+SPANS = [(0, 1, GRAD), (1, 2, GRAD), (2, 3, PLAIN), (3, None, FADE_OUT), (4, 3, FADE_IN),
+         (4, 5, PLAIN), (5, 6, GRAD), (6, 7, GRAD), (7, 8, PLAIN), (8, 9, GRAD), (9, 10, PLAIN),
+         (10, None, FADE_OUT), (0, 10, FADE_IN)]
+Q = 10             # colour steps of a gradient or a fade
+FADE = 60          # minutes of a fade (after İşrak and Yatsı, before Zeval and İmsak)
+MARK_D = 11        # the dot under each name, nearly 3x the small ones
 CHUNK = 5          # dots per picture in the merged test
 
 def mix(a, b, t):
@@ -54,7 +58,12 @@ def palette():
         base.append(len(pal))
         for j in range(Q):
             t = (j + 0.5) / Q
-            pal.append(mix(COLORS[a], COLORS[b], t) if kind == GRAD else mix(COLORS[a], (0, 0, 0), t))
+            if kind == GRAD:
+                pal.append(mix(COLORS[a], COLORS[b], t))
+            elif kind == FADE_OUT:
+                pal.append(mix(COLORS[a], (0, 0, 0), t))
+            else:   # FADE_IN: brightening, and turning from the earlier colour to this time's
+                pal.append(mix((0, 0, 0), mix(COLORS[b], COLORS[a], t), t))
     return pal, base
 
 def chunk_image(color, step, ss=4):
@@ -77,6 +86,17 @@ def chunk_image(color, step, ss=4):
     out.putalpha(im)
     return out, (round(cx), round(cy))
 
+def spaced(ta, tb, kind, step):
+    """(minute, fraction) of a span's dots, evenly spaced (src/main.lua does the same):
+    between two times the dots sit at equal gaps from both; a fade fills FADE minutes."""
+    if kind in (FADE_OUT, FADE_IN):
+        n = max(1, round(FADE / step))
+        if kind == FADE_OUT:
+            return [(ta + FADE * j / n, j / n) for j in range(1, n + 1)]
+        return [(ta - FADE + FADE * j / n, j / n) for j in range(n)]
+    n = max(0, round((tb - ta) / step) - 1)
+    return [(ta + (tb - ta) * j / (n + 1), j / (n + 1)) for j in range(1, n + 1)]
+
 def events(day, now_min, table, step, chunk):
     """Same rules as src/main.lua (style ring2). Returns names [(i, minute)],
     single dots [(minute, colour)], chunks [(middle minute, colour)]."""
@@ -94,17 +114,10 @@ def events(day, now_min, table, step, chunk):
         if not step:
             continue
         for si, (a, b, kind) in enumerate(SPANS):
-            s = k * 1440 + t[a]
-            e = s + FADE if kind == FADE_OUT else k * 1440 + t[b]
             run = []
-            m = s + step
-            while m < e - step / 2 or (kind == FADE_OUT and m <= e):
-                if kind == PLAIN:
-                    c = 0
-                else:
-                    c = base[si] + min(Q - 1, int((m - s) / (e - s) * Q))
+            for m, f in spaced(k * 1440 + t[a], None if b is None else k * 1440 + t[b], kind, step):
+                c = 0 if kind == PLAIN else base[si] + min(Q - 1, int(f * Q))
                 run.append((m, c))
-                m += step
             j = 0
             while j < len(run):
                 if chunk and j + chunk <= len(run):
@@ -128,11 +141,11 @@ def assets(app, font_path, names=True, step=3, chunk=0):
             text_image(n, size, COLORS[i], font_path).save(app / f"v{i}.png")
             text_image(n, size, WHITE, font_path).save(app / f"vw{i}.png")
     labs = [text_image(n, size, COLORS[i], font_path) for i, n in enumerate(NAMES)]
-    mark = plain_dot(V1.MARK_D, WHITE)
+    mark = plain_dot(MARK_D, WHITE)
     mark.save(app / "vm.png")
     mark_colors = list(dict.fromkeys(COLORS))
     for i, c in enumerate(mark_colors):
-        plain_dot(V1.MARK_D, c).save(app / f"vmc{i}.png")
+        plain_dot(MARK_D, c).save(app / f"vmc{i}.png")
     dot = plain_dot(V1.SMALL_D, RED)
     piv = (0, 0)
     ck = dot

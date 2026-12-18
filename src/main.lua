@@ -477,17 +477,25 @@ if V and V.style == "ring2" then
                     if m >= lo and m < hi then ev[i] = m end
                 end
                 for _, sp in ipairs(step > 0 and V.spans2 or {}) do
-                    local s = k * 1440 + t[sp[1]]
-                    local fade = sp[3] == 3
-                    local e = fade and (s + V.fade) or (k * 1440 + t[sp[2]])
-                    -- this span's dots: minute and colour
+                    -- this span's dots, evenly spaced: between two times at equal gaps
+                    -- from both; a fade (3 out, 4 in) fills V.fade minutes
+                    local kind, ta = sp[3], k * 1440 + t[sp[1]]
                     local run = {}
-                    local m = s + step
-                    while m < e - step / 2 or (fade and m <= e) do
+                    local function add(m, f)
                         local c = 0
-                        if sp[3] ~= 2 then c = sp[4] + math.min(Q - 1, (m - s) * Q // (e - s)) end
+                        if kind ~= 2 then c = sp[4] + math.min(Q - 1, math.floor(f * Q)) end
                         run[#run + 1] = { m, c }
-                        m = m + step
+                    end
+                    if kind == 3 or kind == 4 then
+                        local n = math.max(1, math.floor(V.fade / step + 0.5))
+                        for j = 1, n do
+                            if kind == 3 then add(ta + V.fade * j / n, j / n)
+                            else add(ta - V.fade + V.fade * (j - 1) / n, (j - 1) / n) end
+                        end
+                    else
+                        local tb = k * 1440 + t[sp[2]]
+                        local n = math.max(0, math.floor((tb - ta) / step + 0.5) - 1)
+                        for j = 1, n do add(ta + (tb - ta) * j / (n + 1), j / (n + 1)) end
                     end
                     local j = 1
                     while j <= #run do
