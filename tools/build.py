@@ -358,10 +358,13 @@ def main():
     # Zoom Vakit with PNG pictures, the first range: for the face chamber and the README
     project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand", fade=True,
             ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
-    # test: the digital layer on Zoom Vakit (tap clock; 4 taps switch it); PNG copy for the chamber
-    for name, ext in (("testdig", ".rle"), ("testdigpng", ".png")):
-        project(ROOT / f"build/{name}", vakit_style="ring", save="zvtestdig_hand", ext=ext,
-                digital=True, ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
+    # Zoom Vakit Digital: the digital layer on Zoom Vakit, one face per range (own id);
+    # a PNG copy of the first range for the face chamber
+    project(ROOT / "build/testdigpng", vakit_style="ring", save="zvdigital_hand", digital=True,
+            ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
+    for k, (name, start, end, _title) in enumerate(FINALS):
+        project(ROOT / f"build/digital{k + 1}", vakit_style="ring", save="zvdigital_hand", ext=".rle",
+                digital=True, ring2=dict(VAKIT, start=start, end=end))
     for k, (name, start, end, _title) in enumerate(FINALS):
         project(ROOT / f"build/final{k + 1}", vakit_style="ring", save="zoomvakit_hand", ext=".rle",
                 fade=True, ring2=dict(VAKIT, start=start, end=end))

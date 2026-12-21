@@ -175,7 +175,10 @@ def main():
     # Zoom Vakit: one face per range of the takvim, all with Zoom Vakit's id (each installs
     # over the last; the hand colour stays)
     import build as zb
-    pack("ZoomVakit-Digital-Test.bin", "1676121260", aod, build="testdig", title="Zoom Vakit Digital")
+    # Zoom Vakit Digital: same ranges, its own id (the second installs over the first)
+    for k, (name, _start, _end, title) in enumerate(zb.FINALS):
+        pack(f"{name.replace('ZoomVakit_', 'ZoomVakit_Digital_')}.bin", "1676121270", aod,
+             build=f"digital{k + 1}", title=title.replace("Zoom Vakit", "Zoom Vakit Digital"))
     for k, (name, _start, _end, title) in enumerate(zb.FINALS):
         pack(f"{name}.bin", "1676121240", aod, build=f"final{k + 1}", title=title)
 
