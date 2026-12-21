@@ -34,9 +34,10 @@ local root = plain(nil, {
 -- The dial is twelve pictures (one hour each) on one canvas; only the canvas moves.
 -- The AOD is a separate native screen (tools/repack.py), resting on the full hour.
 local dial = plain(root, { x = 0, y = 0, w = L.dial, h = L.dial, bg_opa = 0 })
+local secs = {}
 for n = 0, 11 do
     local p = L.sectors[n + 1]
-    lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. EXT })
+    secs[n + 1] = lvgl.Image(dial, { x = p[1], y = p[2], src = SCRIPT_PATH .. "s" .. n .. EXT })
 end
 
 -- Zoom Namaz and Zoom Vakit: the prayer names (and Zoom Vakit's ring of dots) lie just
@@ -96,6 +97,10 @@ end
 
 local function round(v) return math.floor(v + 0.5) end
 
+-- the digital layer (L.dig), made further down
+local digitalOn = false
+local capLine, capFill, capK, tg, tgOn = nil, nil, 0, {}, {}
+
 -- Angles are in 1/100 degree: 0..35999.
 local shown = 0
 local function apply(value)
@@ -106,6 +111,15 @@ local function apply(value)
     dial:set { x = x, y = y }
     if ring then ring:set { x = x + C - RC, y = y + C - RC } end
     hand:set { angle = (value // 10) % 3600 }
+    if digitalOn then
+        local ang = (value // 10) % 3600
+        capFill:set { angle = ang }
+        capLine:set { angle = ang }
+        local ra = round((value / 100 - 90 - 90 * capK) * 10) % 3600
+        for i = 1, 5 do
+            if tgOn[i] then tg[i]:set { angle = ra } end
+        end
+    end
 end
 
 -- Apple-style motion: a critically damped spring (no bounce) starting from rest.
@@ -150,6 +164,10 @@ end
 -- or 10:10 on the way). Wait until they stop changing, then glide once.
 -- Also an animation, made once and reused, so still no timers.
 local refreshVakit = function() end    -- Zoom Namaz sets it below
+local nextLeft, nextIdx = nil, nil      -- minutes to the next prayer time, and which one
+local addDigitalTop = function() end
+local setDigital = function() end
+local startDigital = function() end
 local settle = dial:Anim {
     run = false, start_value = 0, end_value = 1, duration = CFG.SETTLE_MS,
     repeat_count = 1, path = "linear",
@@ -538,6 +556,17 @@ if V and V.style == "ring2" then
                 end
             end
         end
+        do
+            local t0, t1 = times(day), times(day + 1)
+            if t0 then
+                local nx, ni = nil, nil
+                for i = 1, V.n do
+                    if t0[i] > now then nx, ni = t0[i], i; break end
+                end
+                if not nx and t1 then nx, ni = t1[1] + 1440, 1 end
+                if nx then nextLeft, nextIdx = nx - now, ni end
+            end
+        end
         local key = {}
         for i = 1, V.n do key[i] = ev[i] and ((ev[i] % 720) .. (ev[i] <= now and "e" or "")) or "-" end
         key = table.concat(key, ",") .. "|" .. table.concat(dm, ",") .. "|" .. table.concat(cm, ",")
@@ -598,6 +627,153 @@ if V and V.style == "ring2" then
     end
 end
 
+
+-- Digital layer (L.dig: Zoom Vakit test, tools/digital.py). On: no dial numbers, the hand
+-- opens into a capsule with the time inside (turning with the hand), and at the bottom
+-- the time left to the next prayer time and its name, over a deeper bottom fade.
+-- Test builds switch it with 4 taps, others with 2; the choice is saved.
+local DG = L.dig
+if DG then
+    local HIDDEN = lvgl.FLAG.HIDDEN
+    local function show(o, on)
+        if on then o:clear_flag(HIDDEN) else o:add_flag(HIDDEN) end
+    end
+    local function img(src, x, y)
+        local o = lvgl.Image(root, { x = x or 0, y = y or 0, src = SCRIPT_PATH .. src .. EXT })
+        o:add_flag(HIDDEN)
+        return o
+    end
+    local CW, CH = DG.cap[1], DG.cap[2]
+    capFill = img("cf", CFG.W // 2 - CW // 2, CFG.H // 2 - CH // 2)
+    capLine = img("co" .. color, CFG.W // 2 - CW // 2, CFG.H // 2 - CH // 2)
+    capFill:set { pivot = { x = CW // 2, y = CH // 2 } }
+    capLine:set { pivot = { x = CW // 2, y = CH // 2 } }
+    for i = 1, 5 do tg[i] = img("td0"); tgOn[i] = false end
+    local fadeN, fadeD, left, nameObj = {}, {}, {}, nil
+    local lastText, lastLeft = nil, nil
+
+    local DSAVE = { "/data/" .. (L.save or "zoomdial_hand") .. "_dig", SCRIPT_PATH .. "dig.cfg" }
+    local function loadDig()
+        for _, path in ipairs(DSAVE) do
+            local ok, v = pcall(function()
+                local f = io.open(path, "r")
+                if not f then return nil end
+                local s = f:read("l")
+                f:close()
+                return s
+            end)
+            if ok and v then return v ~= "0" end
+        end
+        return true
+    end
+    local function saveDig(on)
+        for _, path in ipairs(DSAVE) do
+            local ok, done = pcall(function()
+                local f = io.open(path, "w")
+                if not f then return false end
+                f:write(on and "1" or "0")
+                f:close()
+                return true
+            end)
+            if ok and done then return end
+        end
+    end
+
+    -- The time in the capsule: its layout (one line along the capsule, or two across it)
+    -- comes from where the hand will stop, so it never flips during a sweep.
+    local function syncTime()
+        if not digitalOn or not target then return end
+        local h, m = nowHM()
+        if not h then return end
+        local k = math.floor((target / 100 - 90) / 90 + 0.5)
+        capK = k
+        local key = (h * 100 + m) .. ":" .. (k % 2)
+        if key == lastText then apply(shown); return end
+        lastText = key
+        local d = { h // 10, h % 10, m // 10, m % 10 }
+        if k % 2 == 0 then
+            local srcs = { d[1], d[2], 10, d[3], d[4] }
+            for i = 1, 5 do
+                local s = DG.one[i]
+                tg[i]:set { src = SCRIPT_PATH .. "td" .. srcs[i] .. EXT, x = s[1], y = s[2] }
+                tg[i]:set { pivot = { x = s[3], y = s[4] } }
+                tgOn[i] = true
+                show(tg[i], true)
+            end
+        else
+            for i = 1, 4 do
+                local s = DG.two[i]
+                tg[i]:set { src = SCRIPT_PATH .. "td" .. d[i] .. EXT, x = s[1], y = s[2] }
+                tg[i]:set { pivot = { x = s[3], y = s[4] } }
+                tgOn[i] = true
+                show(tg[i], true)
+            end
+            tgOn[5] = false
+            show(tg[5], false)
+        end
+        apply(shown)
+    end
+
+    -- Time left to the next prayer time, in its colour, and its name.
+    local function syncLeft()
+        if not digitalOn or not nextLeft or not left[1] then return end
+        local key = nextLeft .. ":" .. nextIdx
+        if key == lastLeft then return end
+        lastLeft = key
+        local c = DG.name_color[nextIdx]
+        local hh, mm = nextLeft // 60, nextLeft % 60
+        local d = { hh // 10, hh % 10, 10, mm // 10, mm % 10 }
+        for i = 1, 5 do left[i]:set { src = SCRIPT_PATH .. "bd" .. c .. "_" .. d[i] .. EXT } end
+        local p = DG.names[nextIdx]
+        nameObj:set { src = SCRIPT_PATH .. "bn" .. (nextIdx - 1) .. EXT, x = p[1], y = p[2] }
+    end
+
+    -- the fades and the bottom text, on top of everything (made after the prayer layer)
+    addDigitalTop = function()
+        for _, f in ipairs(DG.fade_n) do fadeN[#fadeN + 1] = img(f[3], f[1], f[2]) end
+        for _, f in ipairs(DG.fade_d) do fadeD[#fadeD + 1] = img(f[3], f[1], f[2]) end
+        for i = 1, 5 do
+            local s = DG.left[i]
+            left[i] = img("bd0_0", s[1], s[2])
+            local w = (i == 3) and DG.left_colon or DG.left_cell[1]
+            left[i]:set { pivot = { x = w // 2, y = DG.left_cell[2] // 2 }, angle = s[3] % 3600 }
+        end
+        nameObj = img("bn0")
+    end
+
+    setDigital = function(on)
+        digitalOn = on
+        for n = 1, 12 do
+            local p = on and DG.sectors[n] or L.sectors[n]
+            secs[n]:set { src = SCRIPT_PATH .. (on and "sn" or "s") .. (n - 1) .. EXT, x = p[1], y = p[2] }
+        end
+        hand:set { src = SCRIPT_PATH .. (on and "hg" or "hand") .. color .. EXT }
+        hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
+        capLine:set { src = SCRIPT_PATH .. "co" .. color .. EXT }
+        capLine:set { pivot = { x = CW // 2, y = CH // 2 } }
+        show(capFill, on)
+        show(capLine, on)
+        for i = 1, 5 do show(tg[i], on and tgOn[i]) end
+        for _, o in ipairs(fadeN) do show(o, not on) end
+        for _, o in ipairs(fadeD) do show(o, on) end
+        for i = 1, 5 do show(left[i], on) end
+        show(nameObj, on)
+        lastText, lastLeft = nil, nil
+        saveDig(on)
+        syncTime()
+        syncLeft()
+        apply(shown)
+    end
+    startDigital = function() setDigital(loadDig()) end
+
+    local baseRefresh = refreshVakit
+    refreshVakit = function()
+        baseRefresh()
+        syncTime()
+        syncLeft()
+    end
+end
+
 -- Triple tap: three taps, each within TAP_MS of the one before.
 -- A see-through layer on top takes the taps; an animation (made once) times the gap.
 local taps = 0
@@ -620,18 +796,25 @@ local tapWindow = dial:Anim {
         taps = 0
         if L.test and n == 1 then shiftMinutes(60) end
         if L.test and n == 2 then shiftMinutes(10) end
+        if L.test and n == 3 then shiftMinutes(-60) end
+        if L.dig and ((L.test and n >= 4) or (not L.test and n == 2)) then setDigital(not digitalOn) end
     end,
 }
 addFade()
+addDigitalTop()
+startDigital()
 local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
 touch:onClicked(function()
     taps = taps + 1
-    if taps >= 3 then
+    if taps >= 3 and not L.test then
         taps = 0
         pcall(function() tapWindow:stop() end)
-        if L.test then shiftMinutes(-60); return end
         color = (color + 1) % L.hands
-        hand:set { src = SCRIPT_PATH .. "hand" .. color .. EXT }
+        hand:set { src = SCRIPT_PATH .. (digitalOn and "hg" or "hand") .. color .. EXT }
+        if capLine then
+            capLine:set { src = SCRIPT_PATH .. "co" .. color .. EXT }
+            capLine:set { pivot = { x = L.dig.cap[1] // 2, y = L.dig.cap[2] // 2 } }
+        end
         hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
         saveColor(color)
         return

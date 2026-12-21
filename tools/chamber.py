@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/chamber"
 FACES = {"dial": ROOT / "build/face/app/lua", "namaz": ROOT / "build/namaz/app/lua",
-         "vakit": ROOT / "build/vakit/app/lua"}
+         "vakit": ROOT / "build/vakit/app/lua", "digital": ROOT / "build/testdigpng/app/lua"}
 
 def main():
     shutil.rmtree(OUT, ignore_errors=True)

@@ -30,13 +30,13 @@ body { font-family: var(--body); font-size: 15px; }
 }
 .stage { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .band {
-  padding: 14px; border-radius: 44px;
+  padding: 14px; border-radius: 999px;
   background: linear-gradient(160deg, #262b31, #121519 60%);
   box-shadow: 0 0 0 1px #2e343c, 0 30px 60px -20px #000;
 }
 #screen {
   display: block; height: min(70vh, 560px); aspect-ratio: 212 / 520; max-width: 100%;
-  border-radius: 30px; background: #000; touch-action: manipulation; cursor: pointer;
+  border-radius: 999px; background: #000; touch-action: manipulation; cursor: pointer;   /* the band's pill-shaped screen */
 }
 .hint { margin: 0; color: var(--muted); font-size: 13px; text-align: center; max-width: 28ch; }
 .panel { display: flex; flex-direction: column; gap: 22px; min-width: 0; }
@@ -94,6 +94,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
         <button id="f-dial" data-face="dial" aria-pressed="false">Zoom Dial</button>
         <button id="f-vakit" data-face="vakit" aria-pressed="true">Zoom Vakit · v1</button>
         <button id="f-namaz" data-face="namaz" aria-pressed="false">Zoom Namaz · v2</button>
+        <button id="f-digital" data-face="digital" aria-pressed="false">Digital · test</button>
       </div>
     </div>
 
@@ -243,7 +244,7 @@ function __dump()
 end
 `;
 
-const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/" };
+const FACES = { dial: "faces/dial/", namaz: "faces/namaz/", vakit: "faces/vakit/", digital: "faces/digital/" };
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen"), g = canvas.getContext("2d");
 const dpr = Math.min(3, window.devicePixelRatio || 1);
@@ -296,8 +297,8 @@ async function loadFace(name) {
   faceName = name;
   try { localStorage.setItem("chamber.face", name); } catch (e) {}
   for (const b of $("faces").children) b.setAttribute("aria-pressed", String(b.dataset.face === name));
-  $("hint").textContent = name === "vakittest"
-    ? "Tap once: 1 hour on. Twice: 10 minutes on. Three times: 1 hour back."
+  $("hint").textContent = name === "digital"
+    ? "Tap once: 1 hour on. Twice: 10 minutes on. Three times: 1 hour back. Four times: digital layer on/off."
     : "Tap the screen three times quickly to change the hand colour.";
   const code = await (await fetch(FACES[name] + "main.lua")).text();
   L = lauxlib.luaL_newstate();

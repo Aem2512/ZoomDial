@@ -106,7 +106,7 @@ def sector(n, style):
             pill(d, deg, r0, r1, radius - RING, 0)
     a = math.radians(n * 30)
     f = font(NUMBER_SIZE * SS)
-    text = str(n or 12)
+    text = str(n or 12) if style.get("numbers", True) else ""
     b = d.textbbox((0, 0), text, font=f)
     xy = ((C + NUMBER_R * math.sin(a)) * SS - (b[0] + b[2]) / 2, (C - NUMBER_R * math.cos(a)) * SS - (b[1] + b[3]) / 2)
     if style["hollow"]:
@@ -257,7 +257,7 @@ def fade_strips(app):
     return "require_layout.fade = {%s}\n" % ",".join(places)
 
 def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None,
-            fade=False):
+            fade=False, digital=False):
     """ring2: options for tools/vakit2.py (the test look), e.g. dict(names=True, step=3, chunk=0)."""
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
@@ -281,6 +281,11 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
         if ring2 is not None:
             import vakit2
             table += vakit2.assets(app, ROOT / "tools/font.woff", **ring2)
+            if digital:
+                import digital as dg
+                cols = list(dict.fromkeys(vakit2.COLORS))
+                table += dg.assets(app, __import__(__name__), ROOT / "tools/font.woff", vakit.NAMES, cols,
+                                   [cols.index(c) + 1 - 1 for c in vakit2.COLORS], HAND_COLORS)
         else:
             table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
@@ -345,6 +350,10 @@ def main():
     # Zoom Vakit with PNG pictures, the first range: for the face chamber and the README
     project(ROOT / "build/vakit", vakit_style="ring", save="zoomvakit_hand", fade=True,
             ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
+    # test: the digital layer on Zoom Vakit (tap clock; 4 taps switch it); PNG copy for the chamber
+    for name, ext in (("testdig", ".rle"), ("testdigpng", ".png")):
+        project(ROOT / f"build/{name}", vakit_style="ring", save="zvtestdig_hand", test=True, ext=ext,
+                digital=True, ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
     for k, (name, start, end, _title) in enumerate(FINALS):
         project(ROOT / f"build/final{k + 1}", vakit_style="ring", save="zoomvakit_hand", ext=".rle",
                 fade=True, ring2=dict(VAKIT, start=start, end=end))
