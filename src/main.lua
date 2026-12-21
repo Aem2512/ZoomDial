@@ -722,9 +722,16 @@ if DG then
     end
 
     -- Time left to the next prayer time, in its colour, and its name.
+    -- the deeper bottom fade goes with the bottom text
+    local function syncFade()
+        for _, o in ipairs(fadeN) do show(o, not bottomOn) end
+        for _, o in ipairs(fadeD) do show(o, bottomOn) end
+    end
+
     local function syncLeft()
         if not left[1] then return end
-        local on = digitalOn and bottomOn and nextLeft ~= nil
+        -- the bottom text does not depend on the digital layer (4 taps); 3 taps hide it
+        local on = bottomOn and nextLeft ~= nil
         for i = 1, 6 do show(left[i], false) end
         show(nameObj, on)
         if not on then lastLeft = nil; return end
@@ -775,8 +782,7 @@ if DG then
         show(capFill, on)
         show(capLine, on)
         for i = 1, 5 do show(tg[i], on and tgOn[i]) end
-        for _, o in ipairs(fadeN) do show(o, not on) end
-        for _, o in ipairs(fadeD) do show(o, on) end
+        syncFade()
         lastText, lastLeft = nil, nil
         saveDig(on)
         syncTime()
@@ -787,6 +793,7 @@ if DG then
     toggleBottom = function()
         bottomOn = not bottomOn
         saveDig(digitalOn)
+        syncFade()
         syncLeft()
     end
     toggleLeftMode = function()
