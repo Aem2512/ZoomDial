@@ -164,7 +164,9 @@ end
 -- or 10:10 on the way). Wait until they stop changing, then glide once.
 -- Also an animation, made once and reused, so still no timers.
 local refreshVakit = function() end    -- Zoom Namaz sets it below
-local nextLeft, nextIdx = nil, nil      -- minutes to the next prayer time, and which one
+local nextLeft, nextIdx, nextAt = nil, nil, nil   -- minutes left, which time, and when (minutes)
+local toggleLeftMode = function() end
+local toggleBottom = function() end
 local addDigitalTop = function() end
 local setDigital = function() end
 local startDigital = function() end
@@ -564,7 +566,7 @@ if V and V.style == "ring2" then
                     if t0[i] > now then nx, ni = t0[i], i; break end
                 end
                 if not nx and t1 then nx, ni = t1[1] + 1440, 1 end
-                if nx then nextLeft, nextIdx = nx - now, ni end
+                if nx then nextLeft, nextIdx, nextAt = nx - now, ni, nx end
             end
         end
         local key = {}
@@ -651,6 +653,7 @@ if DG then
     for i = 1, 5 do tg[i] = img("td0"); tgOn[i] = false end
     local fadeN, fadeD, left, nameObj = {}, {}, {}, nil
     local lastText, lastLeft = nil, nil
+    local bottomOn, plusMode = true, false     -- bottom text shown; "+01:24" instead of "17:46"
 
     local DSAVE = { "/data/" .. (L.save or "zoomdial_hand") .. "_dig", SCRIPT_PATH .. "dig.cfg" }
     local function loadDig()
@@ -662,7 +665,11 @@ if DG then
                 f:close()
                 return s
             end)
-            if ok and v then return v ~= "0" end
+            if ok and v then
+                bottomOn = v:sub(2, 2) ~= "0"
+                plusMode = v:sub(3, 3) == "1"
+                return v:sub(1, 1) ~= "0"
+            end
         end
         return true
     end
@@ -671,7 +678,7 @@ if DG then
             local ok, done = pcall(function()
                 local f = io.open(path, "w")
                 if not f then return false end
-                f:write(on and "1" or "0")
+                f:write((on and "1" or "0") .. (bottomOn and "1" or "0") .. (plusMode and "1" or "0"))
                 f:close()
                 return true
             end)
@@ -716,28 +723,42 @@ if DG then
 
     -- Time left to the next prayer time, in its colour, and its name.
     local function syncLeft()
-        if not digitalOn or not nextLeft or not left[1] then return end
-        local key = nextLeft .. ":" .. nextIdx
-        if key == lastLeft then return end
-        lastLeft = key
+        if not left[1] then return end
+        local on = digitalOn and bottomOn and nextLeft ~= nil
+        for i = 1, 6 do show(left[i], false) end
+        show(nameObj, on)
+        if not on then lastLeft = nil; return end
+        local key = nextLeft .. ":" .. nextIdx .. ":" .. tostring(plusMode)
         local c = DG.name_color[nextIdx]
-        local hh, mm = nextLeft // 60, nextLeft % 60
-        local d = { hh // 10, hh % 10, 10, mm // 10, mm % 10 }
-        for i = 1, 5 do left[i]:set { src = SCRIPT_PATH .. "bd" .. c .. "_" .. d[i] .. EXT } end
-        local p = DG.names[nextIdx]
-        nameObj:set { src = SCRIPT_PATH .. "bn" .. (nextIdx - 1) .. EXT, x = p[1], y = p[2] }
+        local slots, d
+        if plusMode then
+            local hh, mm = nextLeft // 60, nextLeft % 60
+            slots, d = DG.left6, { 11, hh // 10, hh % 10, 10, mm // 10, mm % 10 }
+        else
+            local at = nextAt % 1440
+            local hh, mm = at // 60, at % 60
+            slots, d = DG.left5, { hh // 10, hh % 10, 10, mm // 10, mm % 10 }
+        end
+        for i = 1, #slots do
+            local s = slots[i]
+            if key ~= lastLeft then
+                left[i]:set { src = SCRIPT_PATH .. "bd" .. c .. "_" .. d[i] .. EXT, x = s[1], y = s[2] }
+                left[i]:set { pivot = { x = s[4] // 2, y = DG.left_h // 2 }, angle = s[3] % 3600 }
+            end
+            show(left[i], true)
+        end
+        if key ~= lastLeft then
+            local p = DG.names[nextIdx]
+            nameObj:set { src = SCRIPT_PATH .. "bn" .. (nextIdx - 1) .. EXT, x = p[1], y = p[2] }
+        end
+        lastLeft = key
     end
 
     -- the fades and the bottom text, on top of everything (made after the prayer layer)
     addDigitalTop = function()
         for _, f in ipairs(DG.fade_n) do fadeN[#fadeN + 1] = img(f[3], f[1], f[2]) end
         for _, f in ipairs(DG.fade_d) do fadeD[#fadeD + 1] = img(f[3], f[1], f[2]) end
-        for i = 1, 5 do
-            local s = DG.left[i]
-            left[i] = img("bd0_0", s[1], s[2])
-            local w = (i == 3) and DG.left_colon or DG.left_cell[1]
-            left[i]:set { pivot = { x = w // 2, y = DG.left_cell[2] // 2 }, angle = s[3] % 3600 }
-        end
+        for i = 1, 6 do left[i] = img("bd0_0") end
         nameObj = img("bn0")
     end
 
@@ -756,8 +777,6 @@ if DG then
         for i = 1, 5 do show(tg[i], on and tgOn[i]) end
         for _, o in ipairs(fadeN) do show(o, not on) end
         for _, o in ipairs(fadeD) do show(o, on) end
-        for i = 1, 5 do show(left[i], on) end
-        show(nameObj, on)
         lastText, lastLeft = nil, nil
         saveDig(on)
         syncTime()
@@ -765,6 +784,16 @@ if DG then
         apply(shown)
     end
     startDigital = function() setDigital(loadDig()) end
+    toggleBottom = function()
+        bottomOn = not bottomOn
+        saveDig(digitalOn)
+        syncLeft()
+    end
+    toggleLeftMode = function()
+        plusMode = not plusMode
+        saveDig(digitalOn)
+        syncLeft()
+    end
 
     local baseRefresh = refreshVakit
     refreshVakit = function()
@@ -787,6 +816,16 @@ local function shiftMinutes(dm)
         glide(target, CFG.WAKE_MS)
     end
 end
+local function nextColor()
+    color = (color + 1) % L.hands
+    hand:set { src = SCRIPT_PATH .. (digitalOn and "hg" or "hand") .. color .. EXT }
+    if capLine then
+        capLine:set { src = SCRIPT_PATH .. "co" .. color .. EXT }
+        capLine:set { pivot = { x = L.dig.cap[1] // 2, y = L.dig.cap[2] // 2 } }
+    end
+    hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
+    saveColor(color)
+end
 local tapWindow = dial:Anim {
     run = false, start_value = 0, end_value = 1, duration = CFG.TAP_MS,
     repeat_count = 1, path = "linear",
@@ -794,10 +833,18 @@ local tapWindow = dial:Anim {
         if v < 1 then return end
         local n = taps
         taps = 0
+        -- the digital Zoom Vakit: 1 hand colour, 2 next time / time left,
+        -- 3 bottom text on/off, 4 digital layer on/off
+        if L.dig and not L.test then
+            if n == 1 then nextColor()
+            elseif n == 2 then toggleLeftMode()
+            elseif n == 3 then toggleBottom()
+            elseif n >= 4 then setDigital(not digitalOn) end
+            return
+        end
         if L.test and n == 1 then shiftMinutes(60) end
         if L.test and n == 2 then shiftMinutes(10) end
         if L.test and n == 3 then shiftMinutes(-60) end
-        if L.dig and ((L.test and n >= 4) or (not L.test and n == 2)) then setDigital(not digitalOn) end
     end,
 }
 addFade()
@@ -806,17 +853,10 @@ startDigital()
 local touch = plain(root, { x = 0, y = 0, w = CFG.W, h = CFG.H, bg_opa = 0 })
 touch:onClicked(function()
     taps = taps + 1
-    if taps >= 3 and not L.test then
+    if taps >= 3 and not L.test and not L.dig then
         taps = 0
         pcall(function() tapWindow:stop() end)
-        color = (color + 1) % L.hands
-        hand:set { src = SCRIPT_PATH .. (digitalOn and "hg" or "hand") .. color .. EXT }
-        if capLine then
-            capLine:set { src = SCRIPT_PATH .. "co" .. color .. EXT }
-            capLine:set { pivot = { x = L.dig.cap[1] // 2, y = L.dig.cap[2] // 2 } }
-        end
-        hand:set { pivot = { x = HW // 2, y = HL // 2 }, angle = (shown // 10) % 3600 }
-        saveColor(color)
+        nextColor()
         return
     end
     tapWindow:set { start_value = 0, end_value = 1, duration = CFG.TAP_MS, path = "linear", run = true }

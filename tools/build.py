@@ -35,6 +35,13 @@ HAND_COLORS = [
     ("grey", (105, 105, 105)), ("hollow", None),
 ]
 HAND_DEFAULT = 1                  # orange
+# The digital Zoom Vakit's hand colours (one tap steps through them): iOS red, Apple orange,
+# neon deep purple, lacivert, neon teal, iOS neon green, Apple Watch yellow, white, grey.
+HAND_COLORS_DIG = [
+    ("red", (255, 69, 58)), ("orange", (255, 159, 10)), ("purple", (150, 70, 255)),
+    ("lacivert", (70, 92, 255)), ("teal", (0, 228, 200)), ("green", (52, 215, 89)),
+    ("yellow", (255, 230, 32)), ("white", (255, 255, 255)), ("grey", (142, 142, 147)),
+]
 # Zoom Vakit speed tests (tools/repack.py packs ZoomVakitTest-<name>.bin)
 # Zoom Vakit as released: the V3.1 look (dots about every 6 minutes, evenly spaced),
 # .rle pictures, edge fade. One face per range of the takvim table; all share one id,
@@ -167,16 +174,17 @@ def view(deg, style):
 def aod_view(hour):
     return view((hour % 12) * 30, AOD).convert("RGB")
 
-def assets(app):
+def assets(app, palette=None):
+    palette = palette or HAND_COLORS
     places = []
     for n, (im, (x, y)) in enumerate(sectors(LIVE)):
         im.save(app / f"s{n}.png")
         places.append(f"{{{x},{y}}}")
-    for n, (_, rgb) in enumerate(HAND_COLORS):
+    for n, (_, rgb) in enumerate(palette):
         hand = hand_image(LIVE, color=rgb or "hollow")
         hand.save(app / f"hand{n}.png")
     return ("local require_layout = {dial=%d, camera=%d, hand={%d,%d}, hands=%d, hand_default=%d, sectors={%s}}\n"
-            % (DIAL, CAMERA_R, hand.width, hand.height, len(HAND_COLORS), HAND_DEFAULT, ",".join(places)))
+            % (DIAL, CAMERA_R, hand.width, hand.height, len(palette), HAND_DEFAULT, ",".join(places)))
 
 def label(text, size, color=(255, 255, 255), box=None):
     f = font(size)
@@ -266,7 +274,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     app.mkdir(parents=True)
     (out / "images").mkdir()
     (out / "output").mkdir()
-    table = assets(app)
+    table = assets(app, HAND_COLORS_DIG if digital else None)
     # each face keeps its own hand colour
     table += 'require_layout.save = "%s"\n' % save
     if test:
@@ -285,7 +293,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
                 import digital as dg
                 cols = list(dict.fromkeys(vakit2.COLORS))
                 table += dg.assets(app, __import__(__name__), ROOT / "tools/font.woff", vakit.NAMES, cols,
-                                   [cols.index(c) + 1 - 1 for c in vakit2.COLORS], HAND_COLORS)
+                                   [cols.index(c) for c in vakit2.COLORS], HAND_COLORS_DIG)
         else:
             table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
@@ -352,7 +360,7 @@ def main():
             ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
     # test: the digital layer on Zoom Vakit (tap clock; 4 taps switch it); PNG copy for the chamber
     for name, ext in (("testdig", ".rle"), ("testdigpng", ".png")):
-        project(ROOT / f"build/{name}", vakit_style="ring", save="zvtestdig_hand", test=True, ext=ext,
+        project(ROOT / f"build/{name}", vakit_style="ring", save="zvtestdig_hand", ext=ext,
                 digital=True, ring2=dict(VAKIT, start=FINALS[0][1], end=FINALS[0][2]))
     for k, (name, start, end, _title) in enumerate(FINALS):
         project(ROOT / f"build/final{k + 1}", vakit_style="ring", save="zoomvakit_hand", ext=".rle",

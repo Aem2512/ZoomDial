@@ -65,7 +65,7 @@ def capsule(color):
 def glyphs(font_path, size, color):
     """0-9 and ':' on equal cells (digits share one cell width, so the time never shifts)."""
     f = ImageFont.truetype(str(font_path), size * SS)
-    chars = [str(i) for i in range(10)] + [":"]
+    chars = [str(i) for i in range(10)] + [":", "+"]           # 10 is ':', 11 is '+'
     cw = max(f.getlength(c) for c in chars[:10]) / SS - size * 0.04     # tight, like set text
     colw = f.getlength(":") / SS
     asc, desc = f.getmetrics()
@@ -215,17 +215,20 @@ def assets(app, zb, font_path, names, colors, name_color, hand_colors):
             im.save(app / f"bd{c}_{i}.png")
     bc = glyphs(font_path, LEFT_SIZE, (255, 255, 255))
     bw, bh, bcol = bc[0].width, bc[0].height, bc[10].width
-    widths = [bw, bw, bcol, bw, bw]
-    total = sum(widths)
     yl = y_mid - NAME_GAP
     cx, cy = W / 2, yl - ARC_R
-    pos, slots = -total / 2, []
-    for w in widths:
-        ang = (pos + w / 2) / ARC_R
-        x, y = cx + ARC_R * math.sin(ang), cy + ARC_R * math.cos(ang)
-        slots.append("{%d,%d,%d}" % (round(x - w / 2), round(y - bh / 2), round(-math.degrees(ang) * 10)))
-        pos += w
-    out.append("left={%s}, left_cell={%d,%d}, left_colon=%d" % (",".join(slots), bw, bh, bcol))
+    def slots(widths):
+        """Centred slots along the arc: {x, y, angle (0.1 deg), width}."""
+        pos, out_ = -sum(widths) / 2, []
+        for w in widths:
+            ang = (pos + w / 2) / ARC_R
+            x, y = cx + ARC_R * math.sin(ang), cy + ARC_R * math.cos(ang)
+            out_.append("{%d,%d,%d,%d}" % (round(x - w / 2), round(y - bh / 2), round(-math.degrees(ang) * 10), w))
+            pos += w
+        return ",".join(out_)
+    # "17:46" (the next time) and "+01:24" (time left)
+    out.append("left5={%s}, left6={%s}, left_h=%d" % (slots([bw, bw, bcol, bw, bw]),
+                                                      slots([bw, bw, bw, bcol, bw, bw]), bh))
     out.append("name_color={%s}" % ",".join(str(c) for c in name_color))
     fades = fade_strips(app, W, H, None)
     out.append("fade_n={%s}, fade_d={%s}" % (",".join(fades["n"]), ",".join(fades["d"])))
