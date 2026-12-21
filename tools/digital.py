@@ -86,25 +86,31 @@ def edge_dist(x, y, W, H):
     cy = min(max(y, r), H - r)
     return r - math.hypot(x - W / 2, y - cy)
 
-def fade_alpha(x, y, W, H, deep):
+def fade_alpha(x, y, W, H, deep, top=False):
     dist = edge_dist(x + 0.5, y + 0.5, W, H)
     if dist <= 0:
         return 255
     depth = FADE_D
     if deep and y > H / 2:
         depth += FADE_DEEP * min(1.0, max(0.0, (y - (H - W / 2 - 30)) / 60))
+    if top and y < H / 2:                     # the top clock: the same deeper fade, mirrored
+        depth += FADE_DEEP * min(1.0, max(0.0, ((W / 2 + 30) - y) / 60))
     t = max(0.0, 1 - dist / depth)
     return round(255 * t * t * (3 - 2 * t))
 
-def fade_strips(app, W, H, ext_places):
-    """Stadium edge fade in strips: normal set and the deep-bottom set (digital on)."""
+def fade_strips(app, W, H, ext_places, top=False):
+    """Stadium edge fade in strips: normal set and the deep-bottom set (bottom text on).
+    top: the top is always deep too (the top clock)."""
     R = W // 2
     deep_top = H - R - 64                     # where the deeper bottom starts
+    t = R + 64 if top else R                  # where the top strip ends
+    tn = "pf_tt" if top else "pf_t"
+    sx = "2" if top else ""
     sets = {
-        "n": [("pf_t", 0, 0, W, R, False), ("pf_l", 0, R, FADE_D, H - 2 * R, False),
-              ("pf_r", W - FADE_D, R, FADE_D, H - 2 * R, False), ("pf_b", 0, H - R, W, R, False)],
-        "d": [("pf_t", 0, 0, W, R, False), ("pf_ld", 0, R, FADE_D, deep_top - R, True),
-              ("pf_rd", W - FADE_D, R, FADE_D, deep_top - R, True), ("pf_bd", 0, deep_top, W, H - deep_top, True)],
+        "n": [(tn, 0, 0, W, t, False), ("pf_l" + sx, 0, t, FADE_D, H - R - t, False),
+              ("pf_r" + sx, W - FADE_D, t, FADE_D, H - R - t, False), ("pf_b", 0, H - R, W, R, False)],
+        "d": [(tn, 0, 0, W, t, False), ("pf_ld" + sx, 0, t, FADE_D, deep_top - t, True),
+              ("pf_rd" + sx, W - FADE_D, t, FADE_D, deep_top - t, True), ("pf_bd", 0, deep_top, W, H - deep_top, True)],
     }
     made = set()
     out = {}
@@ -113,7 +119,7 @@ def fade_strips(app, W, H, ext_places):
         for name, x0, y0, w, h, deep in parts:
             if name not in made:
                 im = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-                im.putalpha(Image.frombytes("L", (w, h), bytes(fade_alpha(x0 + x, y0 + y, W, H, deep)
+                im.putalpha(Image.frombytes("L", (w, h), bytes(fade_alpha(x0 + x, y0 + y, W, H, deep, top)
                                                                for y in range(h) for x in range(w))))
                 im.save(app / f"{name}.png")
                 made.add(name)
@@ -148,7 +154,9 @@ def inside(im, W, H):
                 return False
     return True
 
-def assets(app, zb, font_path, names, colors, name_color, hand_colors):
+TOP_SIZE = 30                                            # the real time at the top
+
+def assets(app, zb, font_path, names, colors, name_color, hand_colors, top=False):
     """names: prayer names; colors: the distinct name colours; name_color[i]: index into colors.
     hand_colors: [(name, rgb or None for hollow)]. Returns the Lua lines."""
     W, H = zb.W, zb.H
@@ -230,6 +238,37 @@ def assets(app, zb, font_path, names, colors, name_color, hand_colors):
     out.append("left5={%s}, left6={%s}, left_h=%d" % (slots([bw, bw, bcol, bw, bw]),
                                                       slots([bw, bw, bw, bcol, bw, bw]), bh))
     out.append("name_color={%s}" % ",".join(str(c) for c in name_color))
-    fades = fade_strips(app, W, H, None)
+    if top:
+        # the real time at the top, white, each digit leaning with the round top,
+        # as close to the edge as the whole "88:88" fits inside the screen
+        cells = glyphs(font_path, TOP_SIZE, (255, 255, 255))
+        for i, im in enumerate(cells):
+            im.save(app / f"tt{i}.png")
+        tw, th, tcol = cells[0].width, cells[0].height, cells[10].width
+        widths = [tw, tw, tcol, tw, tw]
+        def top_slots(y_mid):
+            cx, cy = W / 2, y_mid + ARC_R
+            pos, out_ = -sum(widths) / 2, []
+            for w in widths:
+                ang = (pos + w / 2) / ARC_R
+                out_.append((cx + ARC_R * math.sin(ang), cy - ARC_R * math.cos(ang), ang, w))
+                pos += w
+            return out_
+        def fits(y_mid):
+            for x, y, ang, w in top_slots(y_mid):
+                for dx, dy in ((-w / 2, -th / 2), (w / 2, -th / 2), (-w / 2, th / 2), (w / 2, th / 2)):
+                    px = x + dx * math.cos(ang) - dy * math.sin(ang)
+                    py = y + dx * math.sin(ang) + dy * math.cos(ang)
+                    if edge_dist(px, py, W, H) < INSET:
+                        return False
+            return True
+        y_top = 12
+        while not fits(y_top):
+            y_top += 1
+        print(f"top clock: arc highest point y={y_top}")
+        out.append("top={%s}, top_h=%d" % (",".join(
+            "{%d,%d,%d,%d}" % (round(x - w / 2), round(y - th / 2), round(math.degrees(ang) * 10), w)
+            for x, y, ang, w in top_slots(y_top)), th))
+    fades = fade_strips(app, W, H, None, top)
     out.append("fade_n={%s}, fade_d={%s}" % (",".join(fades["n"]), ",".join(fades["d"])))
     return "require_layout.dig = {%s}\n" % ", ".join(out)

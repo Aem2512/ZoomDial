@@ -652,6 +652,7 @@ if DG then
     capLine:set { pivot = { x = CW // 2, y = CH // 2 } }
     for i = 1, 5 do tg[i] = img("td0"); tgOn[i] = false end
     local fadeN, fadeD, left, nameObj = {}, {}, {}, nil
+    local topObj, lastTop = {}, nil            -- the real time along the top (DG.top)
     local lastText, lastLeft = nil, nil
     local bottomOn, plusMode = true, false     -- bottom text shown; "+01:24" instead of "17:46"
 
@@ -767,6 +768,13 @@ if DG then
         for _, f in ipairs(DG.fade_d) do fadeD[#fadeD + 1] = img(f[3], f[1], f[2]) end
         for i = 1, 6 do left[i] = img("bd0_0") end
         nameObj = img("bn0")
+        if DG.top then
+            for i = 1, 5 do
+                local s = DG.top[i]
+                topObj[i] = img("tt0", s[1], s[2])
+                show(topObj[i], true)
+            end
+        end
     end
 
     setDigital = function(on)
@@ -802,11 +810,28 @@ if DG then
         syncLeft()
     end
 
+    -- the real time along the top: always shown, whatever the taps
+    local function syncTop()
+        if not topObj[1] then return end
+        local h, m = nowHM()
+        if not h then return end
+        local key = h * 100 + m
+        if key == lastTop then return end
+        lastTop = key
+        local d = { h // 10, h % 10, 10, m // 10, m % 10 }
+        for i = 1, 5 do
+            local s = DG.top[i]
+            topObj[i]:set { src = SCRIPT_PATH .. "tt" .. d[i] .. EXT, x = s[1], y = s[2] }
+            topObj[i]:set { pivot = { x = s[4] // 2, y = DG.top_h // 2 }, angle = s[3] % 3600 }
+        end
+    end
+
     local baseRefresh = refreshVakit
     refreshVakit = function()
         baseRefresh()
         syncTime()
         syncLeft()
+        syncTop()
     end
 end
 

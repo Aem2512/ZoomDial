@@ -179,6 +179,10 @@ def main():
     for k, (name, _start, _end, title) in enumerate(zb.FINALS):
         pack(f"{name.replace('ZoomVakit_', 'ZoomVakit_Digital_')}.bin", "1676121270", aod,
              build=f"digital{k + 1}", title=title.replace("Zoom Vakit", "Zoom Vakit Digital"))
+    # Zoom Vakit Clock: the digital face plus the real time along the top (own id)
+    for k, (name, _start, _end, title) in enumerate(zb.FINALS):
+        pack(f"{name.replace('ZoomVakit_', 'ZoomVakit_Clock_')}.bin", "1676121280", aod,
+             build=f"clock{k + 1}", title=title.replace("Zoom Vakit", "Zoom Vakit Clock"))
     for k, (name, _start, _end, title) in enumerate(zb.FINALS):
         pack(f"{name}.bin", "1676121240", aod, build=f"final{k + 1}", title=title)
 

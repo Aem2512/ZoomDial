@@ -265,7 +265,7 @@ def fade_strips(app):
     return "require_layout.fade = {%s}\n" % ",".join(places)
 
 def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, ext=".png", ring2=None,
-            fade=False, digital=False):
+            fade=False, digital=False, top=False):
     """ring2: options for tools/vakit2.py (the test look), e.g. dict(names=True, step=3, chunk=0)."""
     """vakit_style: None (Zoom Dial), "dial" (Zoom Namaz) or "ring" (Zoom Vakit)."""
     # official Lua layout (app/lua/main.lua, packed as lua/main.lua), as used by
@@ -293,7 +293,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
                 import digital as dg
                 cols = list(dict.fromkeys(vakit2.COLORS))
                 table += dg.assets(app, __import__(__name__), ROOT / "tools/font.woff", vakit.NAMES, cols,
-                                   [cols.index(c) for c in vakit2.COLORS], HAND_COLORS_DIG)
+                                   [cols.index(c) for c in vakit2.COLORS], HAND_COLORS_DIG, top=top)
         else:
             table += vakit.assets(app, ROOT / "tools/font.woff", vakit_style)
     (app / "main.lua").write_text(table + (ROOT / "src/main.lua").read_text(encoding="utf-8"), encoding="utf-8")
@@ -365,6 +365,9 @@ def main():
     for k, (name, start, end, _title) in enumerate(FINALS):
         project(ROOT / f"build/digital{k + 1}", vakit_style="ring", save="zvdigital_hand", ext=".rle",
                 digital=True, ring2=dict(VAKIT, start=start, end=end))
+        # Zoom Vakit Clock: the same, plus the real time curved along the top
+        project(ROOT / f"build/clock{k + 1}", vakit_style="ring", save="zvclock_hand", ext=".rle",
+                digital=True, top=True, ring2=dict(VAKIT, start=start, end=end))
     for k, (name, start, end, _title) in enumerate(FINALS):
         project(ROOT / f"build/final{k + 1}", vakit_style="ring", save="zoomvakit_hand", ext=".rle",
                 fade=True, ring2=dict(VAKIT, start=start, end=end))
