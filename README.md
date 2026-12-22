@@ -32,6 +32,12 @@ The two Zoom Vakit files are one face: install the 2034 file in January 2034 and
 replaces the first (same face id, the hand colour stays). The release zip holds
 just these two.
 
+## Smart Band 7
+Zoom Dial and Zoom Vakit Clock also exist for the Xiaomi Smart Band 7 (Zepp OS 1.0, 192x490):
+`src/band7.js`, built with `python tools/band7.py` from the same drawings and prayer table.
+`tools/test_band7.mjs` compares the next prayer time with the table at thousands of random
+moments. The picture format was learned from [zmake](https://github.com/melianmiko/zmake) (GPL-3.0).
+
 ## Zoom Vakit: prayer times
 Zoom Dial plus the prayer times of the Türkiye Takvimi for Istanbul, with the red
 hand by default (triple tap changes it).
