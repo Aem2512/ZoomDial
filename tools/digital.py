@@ -8,8 +8,8 @@ When it is on:
   has two layouts: one line along it, or two lines across it, whichever keeps it within
   45 degrees of upright (picked from where the hand will stop);
 - the bottom edge fades deeper; in it, the time left to the next prayer time in its
-  colour, each digit leaning with the screen's round bottom, and under it the name of
-  that time, bent along the curve, as low as it fits inside the screen.
+  colour, and under it the name of that time. Both follow the screen's own round end:
+  the same centre, so the gap to the edge is equal all along the text.
 The band's screen is a pill: round at the top and bottom (radius W/2). The edge fade
 follows that shape (stadium fade), in strips so only the edges are blended.
 """
@@ -17,15 +17,16 @@ import math
 from PIL import Image, ImageDraw, ImageFont
 
 SS = 4
+WHITE = (255, 255, 255)
 CAP_FLAT, CAP_TAPER, CAP_HALF, LINE = 40, 64, 23, 4     # capsule (px)
 CAP_L = CAP_FLAT + 2 * CAP_TAPER
 GAP = CAP_L / 2 - 2                                      # the hand stops where the outline takes over
 TIME_SIZE = 26                                           # time in the capsule
-LEFT_SIZE, NAME_SIZE = 22, 27                            # countdown, name
-ARC_R = 140                                              # radius of the bottom text arcs
-NAME_GAP = 32                                            # countdown above the name (centre to centre)
+LEFT_SIZE, NAME_SIZE = 25, 27                            # next time / time left, name
+EDGE = 8                                                 # letters and digits keep this far from the round edge
+NAME_GAP = 6                                             # between the name (dots of İ included) and the time above it
 FADE_D, FADE_DEEP = 34, 70                               # edge fade depth, extra at the bottom when on
-INSET = 3                                                # the name keeps this far inside the screen
+INSET = 1.5                                              # nothing, not even a cedilla, comes closer to the edge
 
 def half(u):
     a = abs(u)
@@ -127,24 +128,46 @@ def fade_strips(app, W, H, ext_places, top=False):
         out[key] = places
     return out
 
-def bend(img, W, H, r, y_mid):
-    """Bend a text picture along an arc whose lowest point is at (W/2, y_mid), centre above."""
-    tw, th = img.size
-    cx, cy = W / 2, y_mid - r
+def bend(img, W, H, base):
+    """Bend a text picture along the screen's round bottom. base: the row of its baseline,
+    which lands EDGE px inside the screen's edge everywhere."""
+    tw = img.width
+    cx, cy, rb = W / 2, H - W / 2, W / 2 - EDGE
+    rm = rb - base / 2                        # letters keep their width at mid height
     out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     src, dst = img.load(), out.load()
-    for yy in range(H):
+    for yy in range(H // 2, H):
         for xx in range(W):
             dx, dy = xx + 0.5 - cx, yy + 0.5 - cy
-            u = math.atan2(dx, dy) * r + tw / 2
-            v = (math.hypot(dx, dy) - r) + th / 2
-            if 0 <= u < tw - 1 and 0 <= v < th - 1:
+            u = math.atan2(dx, dy) * rm + tw / 2 - 0.5
+            v = math.hypot(dx, dy) - rb + base - 0.5
+            if 0 <= u < tw - 1 and 0 <= v < img.height - 1:
                 x0, y0 = int(u), int(v)
                 fx, fy = u - x0, v - y0
                 p = [src[x0, y0], src[x0 + 1, y0], src[x0, y0 + 1], src[x0 + 1, y0 + 1]]
-                dst[xx, yy] = tuple(round(p[0][k] * (1 - fx) * (1 - fy) + p[1][k] * fx * (1 - fy)
-                                          + p[2][k] * (1 - fx) * fy + p[3][k] * fx * fy) for k in range(4))
+                a = p[0][3] * (1 - fx) * (1 - fy) + p[1][3] * fx * (1 - fy) + p[2][3] * (1 - fx) * fy + p[3][3] * fx * fy
+                dst[xx, yy] = p[0][:3] + (round(a),)
     return out
+
+def arc_glyphs(font_path, size, color):
+    """0-9, ':' and '+' for a curved time: equal even cells, each glyph's visible part centred
+    in its cell. Returns (cells, visible widths, digit height)."""
+    f = ImageFont.truetype(str(font_path), size * SS)
+    chars = [str(i) for i in range(10)] + [":", "+"]
+    boxes = [f.getbbox(c, anchor="ls") for c in chars]
+    dh = max(b[3] for b in boxes[:10]) - min(b[1] for b in boxes[:10])
+    mid = (max(b[3] for b in boxes[:10]) + min(b[1] for b in boxes[:10])) / 2
+    side = lambda v: 2 * math.ceil(v / SS / 2 + 1)
+    cw, ch = side(max(b[2] - b[0] for b in boxes)), side(dh)
+    cells = []
+    for i, (c, b) in enumerate(zip(chars, boxes)):
+        im = Image.new("L", (cw * SS, ch * SS), 0)
+        cy = mid if i < 10 else (b[1] + b[3]) / 2                 # ':' and '+' sit at mid height
+        ImageDraw.Draw(im).text((cw * SS / 2 - (b[0] + b[2]) / 2, ch * SS / 2 - cy), c, font=f, fill=255, anchor="ls")
+        out = Image.new("RGBA", (cw, ch), color + (0,))
+        out.putalpha(im.resize((cw, ch), Image.LANCZOS))
+        cells.append(out)
+    return cells, [(b[2] - b[0]) / SS for b in boxes], dh / SS
 
 def inside(im, W, H):
     px = im.load()
@@ -154,7 +177,7 @@ def inside(im, W, H):
                 return False
     return True
 
-TOP_SIZE = 30                                            # the real time at the top
+TOP_SIZE = 34                                            # the real time at the top
 
 def assets(app, zb, font_path, names, colors, name_color, hand_colors, top=False):
     """names: prayer names; colors: the distinct name colours; name_color[i]: index into colors.
@@ -201,74 +224,36 @@ def assets(app, zb, font_path, names, colors, name_color, hand_colors, top=False
             y = yc - ch / 2
             two.append("{%d,%d,%d,%d}" % (round(W / 2 + x), round(H / 2 + y), round(-x), round(-y)))
     out.append("one={%s}, two={%s}, cell={%d,%d}, colon=%d" % (",".join(one), ",".join(two), cw, ch, colw))
-    # bent names, as low as they fit inside the screen (one height for all)
+    # names bent along the screen's own circle, their baselines EDGE px from its edge
     import vakit
     texts = [vakit.text_image(nm, NAME_SIZE, colors[name_color[i]], font_path) for i, nm in enumerate(names)]
-    y_mid = H - 12
-    while y_mid > H - 120:
-        if all(inside(bend(t, W, H, ARC_R, y_mid), W, H) for t in texts):
-            break
-        y_mid -= 1
+    # rows above the baseline (without the cedilla), and the tallest name
+    bases = [vakit.text_image(nm.replace("Ş", "S"), NAME_SIZE, WHITE, font_path).height - 1 for nm in names]
     places = []
     for i, t in enumerate(texts):
-        b = bend(t, W, H, ARC_R, y_mid)
+        b = bend(t, W, H, bases[i])
+        assert inside(b, W, H), f"{names[i]} leaves the screen"
         box = b.getbbox()
         b.crop(box).save(app / f"bn{i}.png")
         places.append("{%d,%d}" % box[:2])
     out.append("names={%s}" % ",".join(places))
-    print(f"prayer names at the bottom: arc lowest point y={y_mid} (screen {H})")
-    # the countdown above, each digit leaning with the curve (fixed slots)
+    def arc(name, widths, size, r, cell):
+        return "%s={r=%.2f,gap=%.2f,w={%s},cw=%d,ch=%d}" % (name, r, size * 0.085, ",".join("%.2f" % w for w in widths), *cell)
+    # the next time (or the time left) above, on the same centre
     for c, rgb in enumerate(colors):
-        for i, im in enumerate(glyphs(font_path, LEFT_SIZE, rgb)):
+        cells, widths, dh = arc_glyphs(font_path, LEFT_SIZE, rgb)
+        for i, im in enumerate(cells):
             im.save(app / f"bd{c}_{i}.png")
-    bc = glyphs(font_path, LEFT_SIZE, (255, 255, 255))
-    bw, bh, bcol = bc[0].width, bc[0].height, bc[10].width
-    yl = y_mid - NAME_GAP
-    cx, cy = W / 2, yl - ARC_R
-    def slots(widths):
-        """Centred slots along the arc: {x, y, angle (0.1 deg), width}."""
-        pos, out_ = -sum(widths) / 2, []
-        for w in widths:
-            ang = (pos + w / 2) / ARC_R
-            x, y = cx + ARC_R * math.sin(ang), cy + ARC_R * math.cos(ang)
-            out_.append("{%d,%d,%d,%d}" % (round(x - w / 2), round(y - bh / 2), round(-math.degrees(ang) * 10), w))
-            pos += w
-        return ",".join(out_)
-    # "17:46" (the next time) and "+01:24" (time left)
-    out.append("left5={%s}, left6={%s}, left_h=%d" % (slots([bw, bw, bcol, bw, bw]),
-                                                      slots([bw, bw, bw, bcol, bw, bw]), bh))
+    r = W / 2 - EDGE - max(bases) - NAME_GAP - dh / 2
+    out.append(arc("left", widths, LEFT_SIZE, r, cells[0].size))
+    print(f"bottom: names on radius {W / 2 - EDGE:.0f}, time on {r:.1f} (screen {W // 2})")
     out.append("name_color={%s}" % ",".join(str(c) for c in name_color))
     if top:
-        # the real time at the top, white, each digit leaning with the round top,
-        # as close to the edge as the whole "88:88" fits inside the screen
-        cells = glyphs(font_path, TOP_SIZE, (255, 255, 255))
+        # the real time at the top, white, on the circle of the round top, EDGE px from it
+        cells, widths, dh = arc_glyphs(font_path, TOP_SIZE, WHITE)
         for i, im in enumerate(cells):
             im.save(app / f"tt{i}.png")
-        tw, th, tcol = cells[0].width, cells[0].height, cells[10].width
-        widths = [tw, tw, tcol, tw, tw]
-        def top_slots(y_mid):
-            cx, cy = W / 2, y_mid + ARC_R
-            pos, out_ = -sum(widths) / 2, []
-            for w in widths:
-                ang = (pos + w / 2) / ARC_R
-                out_.append((cx + ARC_R * math.sin(ang), cy - ARC_R * math.cos(ang), ang, w))
-                pos += w
-            return out_
-        def fits(y_mid):
-            for x, y, ang, w in top_slots(y_mid):
-                for dx, dy in ((-w / 2, -th / 2), (w / 2, -th / 2), (-w / 2, th / 2), (w / 2, th / 2)):
-                    px = x + dx * math.cos(ang) - dy * math.sin(ang)
-                    py = y + dx * math.sin(ang) + dy * math.cos(ang)
-                    if edge_dist(px, py, W, H) < INSET:
-                        return False
-            return True
-        y_top = 12
-        while not fits(y_top):
-            y_top += 1
-        print(f"top clock: arc highest point y={y_top}")
-        out.append("top={%s}, top_h=%d" % (",".join(
-            "{%d,%d,%d,%d}" % (round(x - w / 2), round(y - th / 2), round(math.degrees(ang) * 10), w)
-            for x, y, ang, w in top_slots(y_top)), th))
+        out.append(arc("top", widths, TOP_SIZE, W / 2 - EDGE - dh / 2, cells[0].size))
     fades = fade_strips(app, W, H, None, top)
     out.append("fade_n={%s}, fade_d={%s}" % (",".join(fades["n"]), ",".join(fades["d"])))
     return "require_layout.dig = {%s}\n" % ", ".join(out)

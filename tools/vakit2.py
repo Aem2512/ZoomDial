@@ -41,12 +41,20 @@ SPANS = [(0, 1, GRAD), (1, 2, GRAD), (2, 3, PLAIN), (3, None, FADE_OUT), (4, 3, 
          (4, 5, PLAIN), (5, 6, GRAD), (6, 7, GRAD), (7, 8, PLAIN), (8, 9, GRAD), (9, 10, PLAIN),
          (10, None, FADE_OUT), (0, 10, FADE_IN)]
 Q = 10             # colour steps of a gradient or a fade
+RED_FROM, RED_MAX = 0.75, 0.65  # the turn to red: last quarter of the way, 65% red at most
 FADE = 60          # minutes of a fade (after İşrak and Yatsı, before Zeval and İmsak)
 MARK_D = 8         # the dot under each name, 2x the small ones
 CHUNK = 5          # dots per picture in the merged test
 
 def mix(a, b, t):
     return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+def toward(a, b, t):
+    """Colour from time a to time b. Before a kerahat the time keeps its own colour and only
+    the last part of the way turns, softly, towards red: which time it is stays clear."""
+    if COLORS[b] == RED:
+        t = max(0.0, (t - RED_FROM) / (1 - RED_FROM)) * RED_MAX
+    return mix(COLORS[a], COLORS[b], t)
 
 def palette():
     """All dot colours, and where each span's colours start in that list."""
@@ -59,11 +67,11 @@ def palette():
         for j in range(Q):
             t = (j + 0.5) / Q
             if kind == GRAD:
-                pal.append(mix(COLORS[a], COLORS[b], t))
+                pal.append(toward(a, b, t))
             elif kind == FADE_OUT:
                 pal.append(mix(COLORS[a], (0, 0, 0), t))
             else:   # FADE_IN: brightening, and turning from the earlier colour to this time's
-                pal.append(mix((0, 0, 0), mix(COLORS[b], COLORS[a], t), t))
+                pal.append(mix((0, 0, 0), toward(b, a, t), t))
     return pal, base
 
 def chunk_image(color, step, ss=4):

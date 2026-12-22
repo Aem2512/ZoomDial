@@ -687,6 +687,25 @@ if DG then
         end
     end
 
+    -- Digits along a round end of the screen (same centre as the screen's curve), centred by
+    -- what is visible, each leaning with the curve. a: DG.left or DG.top.
+    local function arc(objs, prefix, list, a, atTop)
+        local R, total = CFG.W / 2, a.gap * (#list - 1)
+        for _, g in ipairs(list) do total = total + a.w[g + 1] end
+        local pos = -total / 2
+        for i, g in ipairs(list) do
+            local w = a.w[g + 1]
+            local ang = (pos + w / 2) / a.r
+            pos = pos + w + a.gap
+            local x = R + a.r * math.sin(ang)
+            local y = atTop and (R - a.r * math.cos(ang)) or (CFG.H - R + a.r * math.cos(ang))
+            objs[i]:set { src = SCRIPT_PATH .. prefix .. g .. EXT,
+                x = math.floor(x - a.cw / 2 + 0.5), y = math.floor(y - a.ch / 2 + 0.5) }
+            objs[i]:set { pivot = { x = a.cw // 2, y = a.ch // 2 },
+                angle = math.floor(math.deg(atTop and ang or -ang) * 10 + 0.5) % 3600 }
+        end
+    end
+
     -- The time in the capsule: its layout (one line along the capsule, or two across it)
     -- comes from where the hand will stop, so it never flips during a sweep.
     local function syncTime()
@@ -738,23 +757,17 @@ if DG then
         if not on then lastLeft = nil; return end
         local key = nextLeft .. ":" .. nextIdx .. ":" .. tostring(plusMode)
         local c = DG.name_color[nextIdx]
-        local slots, d
+        local d
         if plusMode then
             local hh, mm = nextLeft // 60, nextLeft % 60
-            slots, d = DG.left6, { 11, hh // 10, hh % 10, 10, mm // 10, mm % 10 }
+            d = { 11, hh // 10, hh % 10, 10, mm // 10, mm % 10 }
         else
             local at = nextAt % 1440
             local hh, mm = at // 60, at % 60
-            slots, d = DG.left5, { hh // 10, hh % 10, 10, mm // 10, mm % 10 }
+            d = { hh // 10, hh % 10, 10, mm // 10, mm % 10 }
         end
-        for i = 1, #slots do
-            local s = slots[i]
-            if key ~= lastLeft then
-                left[i]:set { src = SCRIPT_PATH .. "bd" .. c .. "_" .. d[i] .. EXT, x = s[1], y = s[2] }
-                left[i]:set { pivot = { x = s[4] // 2, y = DG.left_h // 2 }, angle = s[3] % 3600 }
-            end
-            show(left[i], true)
-        end
+        if key ~= lastLeft then arc(left, "bd" .. c .. "_", d, DG.left, false) end
+        for i = 1, #d do show(left[i], true) end
         if key ~= lastLeft then
             local p = DG.names[nextIdx]
             nameObj:set { src = SCRIPT_PATH .. "bn" .. (nextIdx - 1) .. EXT, x = p[1], y = p[2] }
@@ -770,9 +783,7 @@ if DG then
         nameObj = img("bn0")
         if DG.top then
             for i = 1, 5 do
-                local s = DG.top[i]
-                topObj[i] = img("tt0", s[1], s[2])
-                show(topObj[i], true)
+                topObj[i] = img("tt0")               -- shown once placed (syncTop)
             end
         end
     end
@@ -818,12 +829,8 @@ if DG then
         local key = h * 100 + m
         if key == lastTop then return end
         lastTop = key
-        local d = { h // 10, h % 10, 10, m // 10, m % 10 }
-        for i = 1, 5 do
-            local s = DG.top[i]
-            topObj[i]:set { src = SCRIPT_PATH .. "tt" .. d[i] .. EXT, x = s[1], y = s[2] }
-            topObj[i]:set { pivot = { x = s[4] // 2, y = DG.top_h // 2 }, angle = s[3] % 3600 }
-        end
+        arc(topObj, "tt", { h // 10, h % 10, 10, m // 10, m % 10 }, DG.top, true)
+        for i = 1, 5 do show(topObj[i], true) end
     end
 
     local baseRefresh = refreshVakit

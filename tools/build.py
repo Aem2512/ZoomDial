@@ -35,10 +35,10 @@ HAND_COLORS = [
     ("grey", (105, 105, 105)), ("hollow", None),
 ]
 HAND_DEFAULT = 1                  # orange
-# The digital Zoom Vakit's hand colours (one tap steps through them): iOS red, Apple orange,
+# The digital Zoom Vakit's hand colours (one tap steps through them): orange #FF8D28 (default), iOS red,
 # neon deep purple, lacivert, neon teal, iOS neon green, Apple Watch yellow, white, grey.
 HAND_COLORS_DIG = [
-    ("red", (255, 69, 58)), ("orange", (255, 159, 10)), ("purple", (150, 70, 255)),
+    ("orange", (255, 141, 40)), ("red", (255, 69, 58)), ("purple", (150, 70, 255)),
     ("lacivert", (70, 92, 255)), ("teal", (0, 228, 200)), ("green", (52, 215, 89)),
     ("yellow", (255, 230, 32)), ("white", (255, 255, 255)), ("grey", (142, 142, 147)),
 ]
@@ -285,7 +285,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
         table += 'require_layout.ext = "%s"\n' % ext
     if vakit_style:
         import vakit
-        table += "require_layout.hand_default = 0\n"     # the prayer faces start with the red hand
+        table += "require_layout.hand_default = 0\n"     # the prayer faces start with their first colour
         if ring2 is not None:
             import vakit2
             table += vakit2.assets(app, ROOT / "tools/font.woff", **ring2)
@@ -300,7 +300,7 @@ def project(out, aod=None, vakit_style=None, save="zoomdial_hand", test=False, e
     if vakit_style:
         # 15 Dec 2026, 17:10: the ikindi kerahat (İsfirar 16:59 -> Akşam 17:44) under the red hand
         import datetime, vakit, vakit2
-        red = dict(LIVE, hand=HAND_COLORS[0][1])
+        red = dict(LIVE, hand=(HAND_COLORS_DIG if digital else HAND_COLORS)[0][1])
         frame = view(5 * 30 + 10 * 0.5, red)
         if ring2 is not None:
             frame = vakit2.overlay(frame, 5 * 30 + 10 * 0.5, CAMERA_R, datetime.date(2026, 12, 15),
