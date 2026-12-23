@@ -21,10 +21,10 @@ try {
 
     // ---- pictures that move with the dial. Only those on the screen are touched.
     const image = (src, level, more) => { const c = { x: 0, y: 0, src: src + ".png", show_level: level }; for (const k in more || {}) c[k] = more[k]; return hmUI.createWidget(IMG, c); };
-    const piece = (src, w, h, level) => ({ o: image(src, level, { x: -900, y: -900 }), src, w, h, mx: 0, my: 0, on: false, seen: null });
+    const piece = (src, w, h, level) => ({ o: image(src, level, { x: -900, y: -900 }), src, w, h, mx: 0, my: 0, x: -900, y: -900, on: false, seen: null });
     const place = (p, ox, oy) => {
       const x = ox + p.mx, y = oy + p.my, inside = p.on && x > -p.w && x < W && y > -p.h && y < H;
-      if (inside) { p.o.setProperty(P.MORE, { x, y }); }
+      if (inside && (x !== p.x || y !== p.y)) { p.x = x; p.y = y; p.o.setProperty(P.MORE, { x, y }); }
       if (inside !== p.seen) { p.seen = inside; p.o.setProperty(P.VISIBLE, inside); }
     };
     const picture = (p, src) => { if (p.src !== src) { p.src = src; p.o.setProperty(P.SRC, src + ".png"); } };
@@ -42,10 +42,11 @@ try {
     const N = SHOW.ONLY_NORMAL;
     let secs = [], dots = [], marks = [], names = [], hand, shown = 0, target = null, clock = 0, from = 0, delta = 0, t0 = 0, span = 1, tapClock = 0, taps = 0, awake = false, next = null;
     let capFill, capLine, digits = [], capK = 0, fadeN = [], fadeD = [], left = [], nameObj, top = [], lastTime = "", lastLeft = "", lastTop = "";
-    const turn = (o, a) => o.setProperty(P.ANGLE, a);
+    let last = 1e9; const turn = (o, a) => o.setProperty(P.ANGLE, a);
+    let poll = 0, over = false;                                             // the band starts the face anew now and then; the old one must stop
 
     const apply = (v) => {
-      shown = v;
+      shown = v; if (v === last) return; last = v;                         // nothing moved, nothing to draw
       const deg = v / 100, a = rad(deg), ox = round(W / 2 - C - L.camera * Math.sin(a)), oy = round(H / 2 - C + L.camera * Math.cos(a));
       for (const p of secs) place(p, ox, oy);
       if (V) { const rx = ox + C - RC, ry = oy + C - RC; for (const p of dots) place(p, rx, ry); for (const p of marks) place(p, rx, ry); for (const p of names) place(p, rx, ry); }
@@ -56,7 +57,7 @@ try {
     const K = 7.5, END = 1 - (1 + K) * Math.exp(-K), spring = (t) => (t >= 1 ? 1 : (1 - (1 + K * t) * Math.exp(-K * t)) / END);
     const halt = () => { if (clock) { timer.stopTimer(clock); clock = 0; } };
     const glide = (to, ms) => {
-      const d = mod(to - shown + 18000, 36000) - 18000; halt(); if (!d) { apply(to); return; }
+      const d = mod(to - shown + 18000, 36000) - 18000; halt(); if (!d) { last = 1e9; apply(to); return; }
       from = shown; delta = d; t0 = Date.now(); span = ms;
       clock = timer.createTimer(1, FRAME, () => { const t = (Date.now() - t0) / span; apply(round(from + delta * spring(t))); if (t >= 1 || t < 0) { halt(); apply(to); } }, {});
     };
@@ -120,14 +121,14 @@ try {
       const on = D && save.digital, l = on ? D.sectors : L.sectors; secs.forEach((p, i) => { picture(p, (on ? "sn" : "s") + i); p.mx = l[i][0]; p.my = l[i][1]; p.w = l[i][2]; p.h = l[i][3]; });
       hand.setProperty(P.SRC, (on ? "hg" : "hand") + save.color + ".png");
       if (D) { capLine.setProperty(P.SRC, "co" + save.color + ".png"); capFill.setProperty(P.VISIBLE, !!on); capLine.setProperty(P.VISIBLE, !!on); if (!on) digits.forEach((g) => { g.on = false; g.o.setProperty(P.VISIBLE, false); }); }
-      lastTime = lastLeft = ""; syncTime(); syncLeft(); apply(shown);
+      lastTime = lastLeft = ""; syncTime(); syncLeft(); last = 1e9; apply(shown);
     };
     const minute = () => {
-      aod(); if (!awake) return; const t = aim(); if (t === target) return;
-      const first = target === null; target = t; vakit(); syncTime(); syncLeft(); syncTop(); if (first) apply(t); else glide(t, STEP_MS);
+      if (over) return; aod(); if (!awake) return; const t = aim(); if (t === target) return;
+      const first = target === null; target = t; vakit(); syncTime(); syncLeft(); syncTop(); last = 1e9; if (first) apply(t); else glide(t, STEP_MS);
     };
     const wake = () => {                                                    // from the full hour, where the always-on screen rested, to the minute
-      awake = true; target = aim(); vakit(); apply(target - (target % 3000)); syncTime(); syncLeft(); syncTop(); glide(target, WAKE_MS);
+      if (over) return; awake = true; target = aim(); vakit(); last = 1e9; apply(target - (target % 3000)); syncTime(); syncLeft(); syncTop(); glide(target, WAKE_MS);
     };
     const gesture = (n) => {
       if (!D) { if (n >= 3) { save.color = (save.color + 1) % L.hands; store(); look(); } return; }
@@ -140,7 +141,7 @@ try {
       if (V) {
         for (let i = 0; i < V.pool; i++) dots.push(piece("vd0", V.dot[0], V.dot[1], N));
         for (let i = 0; i < V.n; i++) marks.push(piece("vm", V.mark[0], V.mark[1], N));
-        for (let i = 0; i < V.n; i++) { const w = V.labels[i][0], h = V.labels[i][1], s = Math.ceil(Math.sqrt(w * w + h * h)) + 2, p = { o: image("vw" + i, N, { x: -900, y: -900, w: s, h: s, pos_x: round((s - w) / 2), pos_y: round((s - h) / 2), center_x: round(s / 2), center_y: round(s / 2), angle: 0 }), src: "vw" + i, w: s, h: s, mx: 0, my: 0, on: false, seen: null }; names.push(p); }
+        for (let i = 0; i < V.n; i++) { const w = V.labels[i][0], h = V.labels[i][1], s = Math.ceil(Math.sqrt(w * w + h * h)) + 2, p = { o: image("vw" + i, N, { x: -900, y: -900, w: s, h: s, pos_x: round((s - w) / 2), pos_y: round((s - h) / 2), center_x: round(s / 2), center_y: round(s / 2), angle: 0 }), src: "vw" + i, w: s, h: s, mx: 0, my: 0, x: -900, y: -900, on: false, seen: null }; names.push(p); }
       }
       const box = (w, h) => ({ x: 0, y: 0, w: W, h: H, pos_x: round((W - w) / 2), pos_y: round((H - h) / 2), center_x: W / 2, center_y: H / 2, angle: 0 });
       hand = image("hand" + save.color, N, box(L.hand[0], L.hand[1]));
@@ -155,6 +156,7 @@ try {
       look();
     };
 
+    const end = () => { over = true; awake = false; halt(); if (poll) { timer.stopTimer(poll); poll = 0; } if (tapClock) { timer.stopTimer(tapClock); tapClock = 0; } };
     app.current.module = DeviceRuntimeCore.WatchFace({
       init_view() {
         safe("always-on", makeAod)();
@@ -162,11 +164,11 @@ try {
         let type = false; try { type = hmSetting.getScreenType() === hmSetting.screen_type.AOD; } catch (e) { } if (type) return;
         let up = false; safe("build", () => { build(); up = true; })(); if (!up) return;
         safe("wake", wake)();
-        safe("timer", () => timer.createTimer(1000, 1000, safe("second", minute), {}))();      // in case the minute's event comes late
+        safe("timer", () => { poll = timer.createTimer(1000, 1000, safe("second", minute), {}); })();      // in case the minute's event comes late
         let first = true;
         safe("resume", () => hmUI.createWidget(hmUI.widget.WIDGET_DELEGATE, { resume_call: safe("resume", () => { if (first) { first = false; return; } restHour = -1; wake(); }), pause_call: () => { awake = false; first = false; halt(); } }))();
       },
-      onInit() { }, build() { this.init_view(); }, onDestory() { halt(); }, onDestroy() { halt(); },
+      onInit() { }, build() { this.init_view(); }, onDestory() { end(); }, onDestroy() { end(); },
     });
   })();
 } catch (e) { console.log(e); }

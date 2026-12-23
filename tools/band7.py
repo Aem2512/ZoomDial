@@ -153,6 +153,18 @@ def test_face():
     pack("ZoomDial_Band7_Test.bin", "Zoom Test", 1212121299, (ROOT / "src/band7_test.js").read_text(encoding="utf-8"), files)
 
 
+def speed_face():
+    """A face that measures how long the band draws at what Zoom Dial moves."""
+    from PIL import ImageDraw
+    def pic(w, h, draw):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); draw(ImageDraw.Draw(im)); return tga(im)
+    pv = Image.new("RGBA", (128, 327), (0, 0, 0, 0)); d = ImageDraw.Draw(pv); d.rounded_rectangle([0, 0, 127, 326], radius=64, fill=(0, 0, 0, 255), outline=(10, 132, 255, 255), width=4); d.line([64, 170, 92, 130], fill=(10, 132, 255, 255), width=10)
+    dial = lambda d: ([d.ellipse([20 * i, 12 * i, 20 * i + 9, 12 * i + 9], fill=(255, 255, 255, 255)) for i in range(10)], d.rounded_rectangle([30, 90, 80, 100], radius=5, fill=(255, 255, 255, 255)), d.ellipse([110, 20, 160, 70], outline=(255, 255, 255, 255), width=8))
+    files = {"assets/preview.png": tga(pv), "assets/blank.png": tga(Image.new("RGBA", (2, 2), (0, 0, 0, 0))), "assets/hand.png": pic(8, 570, lambda d: d.rectangle([0, 0, 7, 569], fill=(255, 141, 40, 255))), "assets/short.png": pic(8, 100, lambda d: d.rectangle([0, 0, 7, 99], fill=(255, 141, 40, 255))),
+             "assets/a.png": pic(9, 9, lambda d: d.ellipse([0, 0, 8, 8], fill=(52, 199, 89, 255))), "assets/b.png": pic(9, 9, lambda d: d.ellipse([0, 0, 8, 8], fill=(10, 132, 255, 255))), **{f"assets/p{i}.png": pic(200, 160, dial) for i in range(4)}}
+    pack("ZoomDial_Band7_SpeedTest.bin", "Speed Test", 1212121298, (ROOT / "src/band7_speed.js").read_text(encoding="utf-8"), files)
+
+
 def preview(vakit):
     deg = 5 * 30 + 5 if vakit else 10 * 30 + 5
     im = B.view(deg, dict(B.LIVE, hand=B.HAND_COLORS_DIG[0][1]) if vakit else B.LIVE)
@@ -169,5 +181,6 @@ def preview(vakit):
 if __name__ == "__main__":
     face("ZoomDial_Band7.bin", "Zoom Dial", 1212121208, "aem_zoomdial")
     test_face()
+    speed_face()
     for i, (name, start, end, _) in enumerate(B.FINALS):
         face(name.replace("ZoomVakit", "ZoomVakit_Clock_Band7") + ".bin", "Zoom Vakit Clock", 1212121308, "aem_zvclock", (start, end))
