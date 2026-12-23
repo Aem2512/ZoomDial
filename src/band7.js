@@ -1,9 +1,15 @@
 // Zoom Dial and Zoom Vakit Clock for the Xiaomi Smart Band 7 (Zepp OS 1.0), after src/main.lua.
-// L (layout), V (prayer times, or null) and D (digital layer, or null) are written above by tools/band7.py.
+// Everything stays inside this block: the band may run the script more than once in the same place, and a name
+// defined outside could then not be defined again, which leaves the screen black.
 try {
   (() => {
+/*DATA*/    // L (layout), V (prayer times, or null) and D (digital layer, or null) are written here by tools/band7.py
     const W = 192, H = 490, C = L.dial / 2, RC = V ? V.box / 2 : 0, FRAME = 40, STEP_MS = 700, WAKE_MS = 1200, TAP_MS = 450;
     const app = __$$hmAppManager$$__.currentApp;
+    // what goes wrong is written on the screen: a black face helps nobody
+    let told = false;
+    const tell = (where, e) => { try { console.log(where, e); if (told) return; told = true; hmUI.createWidget(hmUI.widget.TEXT, { x: 16, y: 120, w: 160, h: 250, color: 0xffffff, text_size: 20, text_style: hmUI.text_style.WRAP, text: "Zoom Dial, " + where + ": " + ((e && e.message) || e), show_level: hmUI.show_level.ONLY_NORMAL | hmUI.show_level.ONLY_AOD }); } catch (x) { } };
+    const safe = (where, f) => () => { try { f(); } catch (e) { tell(where, e); } };
     const P = hmUI.prop, SHOW = hmUI.show_level, IMG = hmUI.widget.IMG;
     const rad = (d) => (d * Math.PI) / 180, round = Math.round, mod = (a, b) => ((a % b) + b) % b;
     const time = hmSensor.createSensor(hmSensor.id.TIME);
@@ -52,7 +58,7 @@ try {
     const glide = (to, ms) => {
       const d = mod(to - shown + 18000, 36000) - 18000; halt(); if (!d) { apply(to); return; }
       from = shown; delta = d; t0 = Date.now(); span = ms;
-      clock = timer.createTimer(0, FRAME, () => { const t = (Date.now() - t0) / span; apply(round(from + delta * spring(t))); if (t >= 1 || t < 0) { halt(); apply(to); } });
+      clock = timer.createTimer(1, FRAME, () => { const t = (Date.now() - t0) / span; apply(round(from + delta * spring(t))); if (t >= 1 || t < 0) { halt(); apply(to); } }, {});
     };
     const aim = () => (time.hour % 12) * 3000 + time.minute * 50;
 
@@ -145,19 +151,20 @@ try {
         const cell = (a) => ({ x: -900, y: -900, w: a.box, h: a.box, pos_x: round((a.box - a.cw) / 2), pos_y: round((a.box - a.ch) / 2), center_x: a.box / 2, center_y: a.box / 2, angle: 0 });
         for (let i = 0; i < 6; i++) left.push(image("bd0_0", N, cell(D.left))); nameObj = image("bn0", N, { x: -900, y: -900 }); if (D.top) for (let i = 0; i < 5; i++) top.push(image("tt0", N, cell(D.top)));
       }
-      image("blank", N, { w: W, h: H }).addEventListener(hmUI.event.CLICK_DOWN, () => { taps++; if (tapClock) timer.stopTimer(tapClock); tapClock = timer.createTimer(TAP_MS, 0, () => { const n = taps; taps = 0; tapClock = 0; gesture(n); }); });
+      image("blank", N, { w: W, h: H }).addEventListener(hmUI.event.CLICK_DOWN, () => { taps++; if (tapClock) timer.stopTimer(tapClock); tapClock = timer.createTimer(TAP_MS, 5000, safe("tap", () => { const n = taps; taps = 0; if (tapClock) timer.stopTimer(tapClock); tapClock = 0; gesture(n); }), {}); });
       look();
     };
 
     app.current.module = DeviceRuntimeCore.WatchFace({
       init_view() {
-        makeAod();
-        time.addEventListener(time.event.MINUTEEND, minute);
-        if (hmSetting.getScreenType() === hmSetting.screen_type.AOD) return;
-        build(); wake();
-        timer.createTimer(1000, 1000, minute);                              // in case the minute's event comes late
+        safe("always-on", makeAod)();
+        safe("clock", () => time.addEventListener(time.event.MINUTEEND, safe("minute", minute)))();
+        let type = false; try { type = hmSetting.getScreenType() === hmSetting.screen_type.AOD; } catch (e) { } if (type) return;
+        let up = false; safe("build", () => { build(); up = true; })(); if (!up) return;
+        safe("wake", wake)();
+        safe("timer", () => timer.createTimer(1000, 1000, safe("second", minute), {}))();      // in case the minute's event comes late
         let first = true;
-        hmUI.createWidget(hmUI.widget.WIDGET_DELEGATE, { resume_call: () => { if (first) { first = false; return; } restHour = -1; wake(); }, pause_call: () => { awake = false; first = false; halt(); } });
+        safe("resume", () => hmUI.createWidget(hmUI.widget.WIDGET_DELEGATE, { resume_call: safe("resume", () => { if (first) { first = false; return; } restHour = -1; wake(); }), pause_call: () => { awake = false; first = false; halt(); } }))();
       },
       onInit() { }, build() { this.init_view(); }, onDestory() { halt(); }, onDestroy() { halt(); },
     });

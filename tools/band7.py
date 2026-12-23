@@ -94,23 +94,63 @@ def face(dest, name, app_id, save, vakit=None):
         pv = preview(vakit)
         files = {f"assets/{p.name}": tga(Image.open(p)) for p in sorted(app.glob("*.png"))}
         files["assets/preview.png"] = tga(pv)
-    head = "".join("const %s = %s;\n" % (k, json.dumps(v, ensure_ascii=False, separators=(",", ":"))) for k, v in (("L", L), ("V", V), ("D", D)))
-    files["watchface/index.js"] = (head + (ROOT / "src/band7.js").read_text(encoding="utf-8")).encode()
-    files["app.js"] = b"try{(()=>{const a=__$$hmAppManager$$__.currentApp;a.app=DeviceRuntimeCore.App({globalData:{},onCreate(){},onDestroy(){}})})()}catch(e){console.log(e)}\n"
+    head = "".join("    const %s = %s;\n" % (k, json.dumps(v, ensure_ascii=False, separators=(",", ":"))) for k, v in (("L", L), ("V", V), ("D", D)))
+    js = (ROOT / "src/band7.js").read_text(encoding="utf-8")
+    assert js.count("/*DATA*/") == 1
+    pack(dest, name, app_id, js.replace("/*DATA*/", head), files)
+
+
+APP = b"""try {
+  (() => {
+    var __$$app$$__ = __$$hmAppManager$$__.currentApp;
+    __$$app$$__.app = DeviceRuntimeCore.App({
+      globalData: {},
+      onCreate(options) {},
+      onShow(options) {},
+      onHide(options) {},
+      onDestroy(options) {},
+      onError(error) {},
+      onPageNotFound(obj) {},
+      onUnhandledRejection(obj) {}
+    });
+  })()
+} catch (error) {
+  console.log(error);
+}
+"""
+
+
+def pack(dest, name, app_id, js, files):
+    """Writes the zip the way faces known to work are written: same order, same kind of entries."""
+    files = dict(files)
+    files["watchface/index.js"] = js.encode()
+    files["app.js"] = APP
     files["app.json"] = json.dumps({
         "configVersion": "v2",
-        "app": {"appId": app_id, "appName": name, "appType": "watchface", "version": {"code": 1, "name": "1.0.0"}, "icon": "preview.png", "vender": "Aem2512", "description": "github.com/Aem2512/ZoomDial"},
-        "permissions": [], "runtime": {"apiVersion": {"compatible": "1.0.0", "target": "1.0.1", "minVersion": "1.0.0"}},
+        "app": {"appId": app_id, "appName": name, "appType": "watchface", "version": {"code": 2, "name": "1.1"}, "icon": "preview.png", "vender": "Aem2512", "description": "github.com/Aem2512/ZoomDial"},
+        "permissions": ["gps"], "runtime": {"apiVersion": {"compatible": "1.0.0", "target": "1.0.1", "minVersion": "1.0.0"}},
         "module": {"watchface": {"path": "watchface/index", "main": 1, "editable": 0, "lockscreen": 1, "hightCost": 0}},
-        "i18n": {"en-US": {"name": name}}, "defaultLanguage": "en-US",
     }, ensure_ascii=False, indent=1).encode()
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for n in ("app.json", "app.js", "watchface/index.js", *sorted(k for k in files if k.startswith("assets/"))):
-            z.writestr(zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0)), files[n], zipfile.ZIP_DEFLATED)
+        for n in sorted(files):
+            i = zipfile.ZipInfo(n, (2026, 1, 1, 0, 0, 0))
+            i.external_attr, i.create_system = 0o100666 << 16, 0
+            z.writestr(i, files[n], zipfile.ZIP_DEFLATED)
     (ROOT / "dist").mkdir(exist_ok=True)
     (ROOT / "dist" / dest).write_bytes(out.getvalue())
     print(f"{dest}: {len(out.getvalue()) // 1024} KB, {len(files) - 3} pictures")
+
+
+def test_face():
+    """A face that tries what Zoom Dial needs, one thing at a time, and lists the results on the screen."""
+    from PIL import ImageDraw
+    def pic(w, h, draw):
+        im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); draw(ImageDraw.Draw(im)); return tga(im)
+    pv = Image.new("RGBA", (128, 327), (0, 0, 0, 0)); d = ImageDraw.Draw(pv); d.rounded_rectangle([0, 0, 127, 326], radius=64, fill=(0, 0, 0, 255), outline=(255, 141, 40, 255), width=4); d.line([40, 170, 58, 190, 92, 140], fill=(255, 141, 40, 255), width=10)
+    files = {"assets/preview.png": tga(pv), "assets/blank.png": tga(Image.new("RGBA", (2, 2), (0, 0, 0, 0))), "assets/hand.png": pic(8, 570, lambda d: d.rectangle([0, 0, 7, 569], fill=(255, 141, 40, 255))),
+             "assets/a.png": pic(21, 21, lambda d: d.ellipse([0, 0, 20, 20], fill=(52, 199, 89, 255))), "assets/b.png": pic(21, 21, lambda d: d.ellipse([0, 0, 20, 20], fill=(10, 132, 255, 255)))}
+    pack("ZoomDial_Band7_Test.bin", "Zoom Test", 1212121299, (ROOT / "src/band7_test.js").read_text(encoding="utf-8"), files)
 
 
 def preview(vakit):
@@ -127,6 +167,7 @@ def preview(vakit):
 
 
 if __name__ == "__main__":
-    face("ZoomDial_Band7.bin", "Zoom Dial", 1212121207, "aem_zoomdial")
+    face("ZoomDial_Band7.bin", "Zoom Dial", 1212121208, "aem_zoomdial")
+    test_face()
     for i, (name, start, end, _) in enumerate(B.FINALS):
-        face(name.replace("ZoomVakit", "ZoomVakit_Clock_Band7") + ".bin", "Zoom Vakit Clock", 1212121307, "aem_zvclock", (start, end))
+        face(name.replace("ZoomVakit", "ZoomVakit_Clock_Band7") + ".bin", "Zoom Vakit Clock", 1212121308, "aem_zvclock", (start, end))
